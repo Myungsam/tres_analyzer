@@ -25,6 +25,12 @@ to the IRF FWHM. Applied to a sample, the bands are rebuilt from those
 numbers on the sample's own IRF and fitted again with tight limits; only the
 amplitudes are free without limit (the sample scatters as much as it does).
 
+Each band is labelled (``band_kind``) Rayleigh, Raman, or instrument - a
+line on the laser's blue side or beyond any solvent vibration, such as a
+ghost of the spectrograph; ``known_raman_lines`` and ``excitation_check``
+confirm a label from the solvent's listed lines and from its entries at
+other excitations. scatter_fft.py finds the bands without a lifetime model.
+
 Nothing here touches Tk. Time is in ps of record time (not shifted by t0),
 wavelengths in nm as on the map's axis.
 """
@@ -44,6 +50,8 @@ DB_CENTER_TOL_NM = 3.0       # a stored line may move this far in a sample (repe
 MAX_SHAPE = 8.0              # the flattest line shape a free fit may take
 WIDTH_TOL = 0.10             # time FWHM = IRF FWHM x (1 +/- WIDTH_TOL)
 RAYLEIGH_TOL_NM = 5.0        # a band this close to the excitation is Rayleigh
+RAMAN_MAX_CM1 = 4000.0       # Stokes Raman of a solvent lies below this shift (O-H ~3400)
+KINDS = ("rayleigh", "raman", "instrument")
 FWHM_TO_SIGMA = 1.0 / (2.0 * math.sqrt(2.0 * math.log(2.0)))
 
 DB_FILE = "solvent_scatter_db.json"
@@ -159,15 +167,14 @@ def scatter_map(bands, wls, t_edges, profile=None):
     wls = np.asarray(wls, float)
     out = np.zeros((wls.size, len(t_edges) - 1))
     for b in bands:
-        out += b["amp"] * np.outer(band_spectrum(wls, b["center_nm"], b["fwhm_nm"],
-                                                 b.get("shape", 2.0)),
+        out += b["amp"] * np.outer(band_line(wls, b),
                                    band_time(t_edges, b["t_ps"], b["width_ps"], profile))
     return out
 
 
 def raman_shift_cm1(excitation_nm, center_nm):
     """Raman shift (cm-1) of a band at ``center_nm`` for that excitation."""
-    return 1e7 / float(excitation_nm) - 1e7 / float(center_nm)
+    return 1e7 / float(excitation_nm) - 1e7 / np.asarray(center_nm, float)
 
 
 def center_from_shift(excitation_nm, shift_cm1):
@@ -176,10 +183,111 @@ def center_from_shift(excitation_nm, shift_cm1):
 
 
 def band_kind(center_nm, excitation_nm):
-    """'rayleigh' within RAYLEIGH_TOL_NM of the excitation, else 'raman'."""
-    if excitation_nm and abs(center_nm - excitation_nm) <= RAYLEIGH_TOL_NM:
+    """What a band at ``center_nm`` is, from where it lies against the
+    excitation: 'rayleigh' within RAYLEIGH_TOL_NM of it; 'raman' on its red
+    side up to RAMAN_MAX_CM1; else 'instrument' - a line on the blue side
+    (anti-Stokes Raman of a solvent's C-H lines is far too weak at room
+    temperature to show) or beyond any solvent vibration, such as a ghost of
+    the spectrograph. Without an excitation every band is 'raman'."""
+    if not excitation_nm:
+        return "raman"
+    if abs(center_nm - excitation_nm) <= RAYLEIGH_TOL_NM:
         return "rayleigh"
-    return "raman"
+    shift = raman_shift_cm1(excitation_nm, center_nm)
+    return "raman" if 0 < shift <= RAMAN_MAX_CM1 else "instrument"
+
+
+# Raman lines (cm-1) of common solvents, the strong ones only: a band of a
+# TRES map is several nm wide (hundreds of cm-1), so it can only be told
+# which group of lines it holds.
+KNOWN_RAMAN_CM1 = {
+    "dmso": [(2913, "C-H sym. stretch"), (2997, "C-H asym. stretch"), (1044, "S=O stretch"),
+             (700, "C-S stretch"), (668, "C-S stretch")],
+    "toluene": [(3057, "aromatic C-H stretch"), (2920, "CH3 stretch"), (1210, "ring"),
+                (1030, "ring C-H bend"), (1003, "ring breathing"), (787, "ring")],
+    "water": [(3400, "O-H stretch"), (1640, "H-O-H bend")],
+    "methanol": [(2942, "CH3 stretch"), (2837, "CH3 stretch"), (1450, "CH3 bend"),
+                 (1033, "C-O stretch")],
+    "ethanol": [(2974, "CH3 stretch"), (2928, "CH2 stretch"), (1454, "CH bend"),
+                (1052, "C-O stretch"), (882, "C-C-O stretch")],
+    "acetonitrile": [(2942, "CH3 stretch"), (2253, "C#N stretch"), (918, "C-C stretch")],
+    "cyclohexane": [(2938, "CH2 stretch"), (2853, "CH2 stretch"), (1444, "CH2 bend"),
+                    (802, "ring breathing")],
+    "chloroform": [(3019, "C-H stretch"), (667, "C-Cl stretch"), (366, "C-Cl bend")],
+}
+
+
+def _solvent_key(solvent):
+    return "".join(ch for ch in str(solvent or "").lower() if ch.isalnum())
+
+
+def known_raman_lines(solvent, shift_cm1, tol_cm1):
+    """The listed Raman lines of ``solvent`` within ``tol_cm1`` of a band's
+    shift: [(shift, name), ...], nearest first; [] for a solvent not listed."""
+    lines = KNOWN_RAMAN_CM1.get(_solvent_key(solvent), [])
+    hits = [(abs(s - shift_cm1), s, n) for s, n in lines if abs(s - shift_cm1) <= tol_cm1]
+    return [(s, n) for _, s, n in sorted(hits)]
+
+
+def band_width_cm1(center_nm, fwhm_nm):
+    """A band's FWHM in cm-1 at its centre."""
+    return 1e7 * float(fwhm_nm) / float(center_nm) ** 2
+
+
+def _entry_ref(entry):
+    return float(entry.get("shift_ref_nm", entry["excitation_nm"])) - float(entry.get("wl_offset", 0.0))
+
+
+def excitation_check(entry, others):
+    """Raman or instrument, from how a band moves between excitations.
+
+    A Raman line keeps its shift (cm-1) when the laser moves; a line of the
+    instrument (a ghost of the spectrograph) keeps, near enough, its distance
+    in nm from the laser. For each non-Rayleigh band of ``entry``, and each
+    of ``others`` (entries of the same solvent at another excitation, more
+    than 2 x RAYLEIGH_TOL_NM away), the band is looked for where each rule
+    puts it; the rule whose prediction lands nearer a band there (within
+    max(8 nm, its FWHM)) and at least twice nearer than the other wins.
+    -> list (one per band of ``entry``) of None (Rayleigh, or no other
+    excitation to compare with) or a dict {kind, votes, of, details}, kind
+    'raman', 'instrument' or None (the excitations disagree or nothing fits).
+    Wavelengths are compared on the axis without the viewer's offset."""
+    ref = _entry_ref(entry)
+    usable = [o for o in others
+              if abs(_entry_ref(o) - ref) > 2 * RAYLEIGH_TOL_NM and o.get("bands")]
+    out = []
+    for b in entry["bands"]:
+        c = float(b["center_nm"]) - float(entry.get("wl_offset", 0.0))
+        if b.get("kind") == "rayleigh" or abs(c - ref) <= RAYLEIGH_TOL_NM or not usable:
+            out.append(None)
+            continue
+        shift = raman_shift_cm1(ref, c)
+        votes = {"raman": 0, "instrument": 0}
+        details = []
+        for o in usable:
+            ro = _entry_ref(o)
+            cands = [float(x["center_nm"]) - float(o.get("wl_offset", 0.0)) for x in o["bands"]
+                     if abs(float(x["center_nm"]) - float(o.get("wl_offset", 0.0)) - ro) > RAYLEIGH_TOL_NM]
+            if not cands:
+                continue
+            by_shift = 1e7 / (1e7 / ro - shift) if 1e7 / ro - shift > 0 else np.inf
+            by_nm = ro + (c - ref)
+            d_shift = min(abs(x - by_shift) for x in cands)
+            d_nm = min(abs(x - by_nm) for x in cands)
+            reach = max(8.0, float(b.get("fwhm_nm", 8.0)))
+            near, kind = (d_shift, "raman") if d_shift <= d_nm else (d_nm, "instrument")
+            far = max(d_shift, d_nm)
+            if near <= reach and far >= 2 * near:
+                votes[kind] += 1
+            details.append((round(ro, 1), round(d_shift, 1), round(d_nm, 1)))
+        n = len(details)
+        kind = None
+        if n:
+            for k in votes:
+                if votes[k] == n:
+                    kind = k
+        out.append({"kind": kind, "votes": votes, "of": n, "details": details} if n else None)
+    return out
 
 
 # ==========================================================================
@@ -196,8 +304,6 @@ def detect_bands(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, n_max=3,
     than 2 x max_fwhm_nm at half their prominence are candidates; the
     ``n_max`` most prominent are kept. -> list of band dicts (no amplitude)
     """
-    from scipy.signal import find_peaks, peak_widths
-
     D = np.asarray(D, float)
     wls = np.asarray(wls, float)
     tc = 0.5 * (np.asarray(t_edges[:-1]) + np.asarray(t_edges[1:]))
@@ -210,6 +316,22 @@ def detect_bands(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, n_max=3,
         e = np.nansum(D[:, prompt], axis=1)
         if late.any():
             e = e - np.nanmean(D[:, late], axis=1) * prompt.sum()
+    return spectrum_bands(e, wls, float(irf_peak_ps), float(irf_fwhm_ps), n_max=n_max,
+                          excitation_nm=excitation_nm, max_fwhm_nm=max_fwhm_nm, min_rel=min_rel)
+
+
+def spectrum_bands(e, wls, t_ps, width_ps, n_max=3, excitation_nm=None,
+                   max_fwhm_nm=MAX_BAND_FWHM_NM, min_rel=0.002, err=None):
+    """Bands from a spectrum ``e`` of the scatter alone (detect_bands' prompt
+    spectrum, or scatter_fft.scatter_index's amplitude): its peaks that stand
+    out by at least ``min_rel`` of the highest one and are no wider than
+    2 x max_fwhm_nm at half their prominence, the ``n_max`` most prominent.
+    ``err`` (per wavelength): a peak must also stand above it.
+    -> list of band dicts (no amplitude), sorted by wavelength"""
+    from scipy.signal import find_peaks, peak_widths
+
+    wls = np.asarray(wls, float)
+    e = np.asarray(e, float)
     e = np.where(np.isfinite(e), e, 0.0)
     if wls.size < 3 or e.max() <= 0:
         return []
@@ -227,6 +349,8 @@ def detect_bands(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, n_max=3,
         if widths[j] > 2 * max_fwhm_nm:
             continue                    # a broad emission feature, not a scatter line
         i = int(idx[j]) - 1
+        if err is not None and not (props["prominences"][j] > err[i]):
+            continue                    # no higher than its noise
         c = float(wls[i])
         if 0 < i < wls.size - 1:
             y0, y1, y2 = e[i - 1], e[i], e[i + 1]
@@ -235,7 +359,7 @@ def detect_bands(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, n_max=3,
                 c += float(np.clip(0.5 * (y0 - y2) / den, -0.5, 0.5)) * step
         fw = float(np.clip(widths[j], 1.0, max_fwhm_nm * 0.9))
         bands.append({"kind": band_kind(c, excitation_nm), "center_nm": c, "fwhm_nm": fw,
-                      "t_ps": float(irf_peak_ps), "width_ps": float(irf_fwhm_ps)})
+                      "t_ps": float(t_ps), "width_ps": float(width_ps)})
         if len(bands) >= n_max:
             break
     bands.sort(key=lambda b: b["center_nm"])
@@ -258,19 +382,111 @@ def _emission_basis(t_edges, taus, has_inf, irf_peak_ps, irf_fwhm_ps, profile=No
     return np.column_stack(cols) if cols else np.zeros((t_edges.size - 1, 0))
 
 
+def band_line(wls, band):
+    """The line shape of ``band`` at ``wls``, peak 1: its measured shape
+    (line_dx / line_y, nm from the centre) moved to its centre when it has
+    one, else band_spectrum (a Gaussian)."""
+    if band.get("line_y"):
+        # a shape-keeping cubic through the measured points: moved by a part
+        # of the curve spacing, a straight-line interpolation would flatten
+        # the top of the line and widen its sides
+        from scipy.interpolate import PchipInterpolator
+        x = np.asarray(wls, float) - band["center_nm"]
+        dx = np.asarray(band["line_dx"], float)
+        y = PchipInterpolator(dx, band["line_y"], extrapolate=False)(x)
+        return np.where(np.isfinite(y), np.clip(y, 0.0, None), 0.0)
+    return band_spectrum(wls, band["center_nm"], band["fwhm_nm"], band.get("shape", 2.0))
+
+
+def _measured_lines(wr, resid, g, G, amps, bands, max_fwhm_nm):
+    """Each band's line shape as the map shows it: the fitted line plus what
+    the fit left over with that band's time profile, within reach of the
+    band (half way to the next one, at most 2 x max_fwhm_nm). In units of
+    the fitted line's peak, never below 0, and 0 at both ends.
+    -> list of (dx, y) or None"""
+    centres = [b["center_nm"] for b in bands]
+    step = float(np.median(np.abs(np.diff(wr)))) if wr.size > 1 else 1.0
+    out = []
+    for k, b in enumerate(bands):
+        if amps[k] <= 0:
+            out.append(None)
+            continue
+        reach = 2.0 * max_fwhm_nm
+        others = [abs(c - centres[k]) for j, c in enumerate(centres) if j != k]
+        if others:
+            reach = min(reach, 0.5 * min(others))
+        win = np.abs(wr - centres[k]) <= reach
+        if win.sum() < 3:
+            out.append(None)
+            continue
+        gk = g[k]
+        extra = resid[win] @ gk / float(gk @ gk)
+        y = np.clip(amps[k] * G[win, k] + extra, 0.0, None)
+        if y.max() <= 0:
+            out.append(None)
+            continue
+        dx = wr[win] - centres[k]
+        order = np.argsort(dx)
+        # in units of the fitted line's peak, so a band's amplitude means the
+        # same with either shape
+        dx, y = dx[order], y[order] / amps[k]
+        dx = np.concatenate(([dx[0] - step], dx, [dx[-1] + step]))
+        y = np.concatenate(([0.0], y, [0.0]))
+        out.append((dx, y))
+    return out
+
+
+def removal_quality(D, S, F, wls, t_edges, bands, irf_fwhm_ps):
+    """How well the scatter came out, band by band.
+
+    Over each band's cells - within max(8 nm, 1.5 FWHM) of its centre and
+    3 IRF FWHM of its time - the scatter left is |D - S - F| (D minus the
+    fitted scatter and emission) against |D - F| (the scatter that was there):
+    removed = 1 - sum|D - S - F| / sum|D - F|. Counting noise cannot be taken
+    out: noise_floor is what Poisson noise alone leaves (sqrt(2/pi) x the
+    standard deviation of each cell), so removed can at best reach
+    1 - noise_floor. undershoot is how far the cleaned spectrum over the
+    pulse dips below 0, against the peak of the scatter in that spectrum
+    (a line taken out too wide or too strong). -> list of dicts, one per band
+    """
+    tc = 0.5 * (np.asarray(t_edges[:-1]) + np.asarray(t_edges[1:]))
+    wls = np.asarray(wls, float)
+    rows = np.isfinite(D).all(axis=1)
+    out = []
+    for b in bands:
+        reach = max(8.0, 1.5 * b.get("fwhm_nm", 8.0))
+        r = rows & (np.abs(wls - b["center_nm"]) <= reach)
+        t = np.abs(tc - b["t_ps"]) <= 3.0 * irf_fwhm_ps
+        if not r.any() or not t.any() or b.get("amp", 0) <= 0:
+            out.append(None)
+            continue
+        Db, Sb, Fb = D[np.ix_(r, t)], S[np.ix_(r, t)], F[np.ix_(r, t)]
+        there = float(np.abs(Db - Fb).sum())
+        left = float(np.abs(Db - Sb - Fb).sum())
+        noise = float((np.sqrt(np.clip(Db, 0, None) + 1.0) * math.sqrt(2.0 / math.pi)).sum())
+        spec_s = Sb.sum(axis=1)
+        spec_c = (Db - Sb - Fb).sum(axis=1)
+        out.append({"removed": 1.0 - left / there if there > 0 else 0.0,
+                    "noise_floor": min(noise / there, 1.0) if there > 0 else 1.0,
+                    "undershoot": float(max(0.0, -spec_c.min()) / spec_s.max()) if spec_s.max() > 0 else 0.0})
+    return out
+
+
 def fit_scatter(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, bands, *,
                 taus=(), taus_fixed=None, has_inf=False,
                 fix_center=False, fix_fwhm=False, fix_t=False, fix_width=False,
                 fix_shape=True, max_shape=MAX_SHAPE,
                 center_tol_nm=None, max_fwhm_nm=MAX_BAND_FWHM_NM,
                 width_tol=WIDTH_TOL, t_shift_ps=None, excitation_nm=None,
-                tau_min_ps=None, profile=None, stop=None, max_nfev=200):
+                tau_min_ps=None, profile=None, weighting=None, stop=None, max_nfev=200):
     """Global fit of scatter bands plus the sample's emission to a map.
 
     D        (n_w x n_t) counts, background already removed; NaN rows
              (masked curves) are left out
     wls      (n_w) nm;  t_edges (n_t + 1) bin edges, ps of record time
-    bands    starting bands (detect_bands, or bands_from_entry)
+    bands    starting bands (detect_bands, or bands_from_entry). A band with
+             a measured line shape (line_dx / line_y, see band_line) keeps
+             that shape: only its centre, time and amplitude are fitted
     taus     starting lifetimes of the emission (ps); ``taus_fixed`` per tau
     fix_*    hold that band parameter (all bands) at its starting value.
              fix_shape (default) keeps every line a Gaussian (shape = 2, or
@@ -283,10 +499,17 @@ def fit_scatter(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, bands, *,
                    emission with a free spectrum and a lifetime much shorter
                    than the pulse looks just like scatter and would take it
     profile  IRFProfile: the bands follow the measured IRF (else a Gaussian)
+    weighting None (default): all cells alike. "poisson": each cell weighs
+             1 / sqrt(counts + 1), so that weak lines count as much as their
+             noise allows next to a Rayleigh line of millions of counts. On the
+             DMSO / toluene records it took out less (the line shape, not the
+             noise, limits the fit there), hence not the default
     stop     threading.Event: raises ScatterStopped when set
 
-    -> dict: bands (fitted, with amp), taus, das (n_w x m), S (scatter map),
-       F (emission model), resid, rms, rows (used rows), warnings
+    -> dict: bands (fitted, with amp and measured_dx / measured_y, the line
+       as this map shows it), taus, das (n_w x m), S (scatter map), F
+       (emission model), resid, rms, chi2 (weighted, per cell), quality
+       (removal_quality), rows (used rows), warnings
     """
     from scipy.linalg import cho_factor, solve_triangular
     from scipy.optimize import least_squares, nnls       # fitting.py loads scipy lazily too
@@ -304,6 +527,8 @@ def fit_scatter(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, bands, *,
                             "the time profile of the scatter is tied to it.")
     if not (0 <= width_tol < 1):
         raise FitInputError("The width tolerance must be between 0 and 1.")
+    if weighting not in (None, "none", "poisson"):
+        raise FitInputError(f"Unknown weighting {weighting!r}.")
     taus = [float(x) for x in taus]
     if any(not (x > 0) for x in taus):
         raise FitInputError("Every emission lifetime must be above 0 ps.")
@@ -318,6 +543,9 @@ def fit_scatter(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, bands, *,
     w_lo, w_hi = irf_fwhm_ps * (1 - width_tol), irf_fwhm_ps * (1 + width_tol)
     c_tol = 2 * max_fwhm_nm if center_tol_nm is None else float(center_tol_nm)
     t_tol = irf_fwhm_ps if t_shift_ps is None else float(t_shift_ps)
+    # Poisson weights from the data (background removed: a cell near 0
+    # weighs as one of a single count)
+    Wt = 1.0 / np.sqrt(np.clip(Dr, 0.0, None) + 1.0) if weighting == "poisson" else None
 
     # -- the free parameters: (band, key) or ("tau", j), start, lo, hi
     bands = [dict(b) for b in bands]
@@ -330,14 +558,15 @@ def fit_scatter(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, bands, *,
                      float(lo), float(hi)))
 
     for k, b in enumerate(bands):
+        measured = bool(b.get("line_y"))
         b["width_ps"] = float(np.clip(b.get("width_ps", irf_fwhm_ps), w_lo, w_hi))
         b["fwhm_nm"] = float(np.clip(b["fwhm_nm"], MIN_BAND_FWHM_NM, max_fwhm_nm))
         b["shape"] = float(np.clip(b.get("shape", 2.0), 2.0, max(max_shape, 2.0)))
         if not fix_center:
             add((k, "center_nm"), b["center_nm"], b["center_nm"] - c_tol, b["center_nm"] + c_tol)
-        if not fix_fwhm:
+        if not fix_fwhm and not measured:
             add((k, "fwhm_nm"), b["fwhm_nm"], MIN_BAND_FWHM_NM, max_fwhm_nm)
-        if not fix_shape:
+        if not fix_shape and not measured:
             add((k, "shape"), b["shape"], 2.0, max_shape)
         if not fix_t:
             add((k, "t_ps"), b["t_ps"], b["t_ps"] - t_tol, b["t_ps"] + t_tol)
@@ -358,38 +587,57 @@ def fit_scatter(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, bands, *,
             else:
                 bands[ref[0]][ref[1]] = float(v)
 
+    def amplitudes(M, rhs):
+        """Band amplitudes >= 0 from the K x K normal equations."""
+        M = M + np.eye(len(bands)) * (1e-12 * np.trace(M) + 1e-300)
+        L = np.tril(cho_factor(M, lower=True)[0])
+        return nnls(L.T, solve_triangular(L, rhs, lower=True))[0]
+
     def solve(x):
-        """The linear part for the nonlinear ``x``: (amps, das, S, F, resid)."""
+        """The linear part for the nonlinear ``x``:
+        (amps, das, S, F, plain residual, weighted projected residual, g, G)."""
         if stop is not None and stop.is_set():
             raise ScatterStopped()
         unpack(x)
         C = _emission_basis(t_edges, cur_taus, has_inf, irf_peak_ps, irf_fwhm_ps, profile)
-        if C.shape[1]:
-            Q, _ = np.linalg.qr(C)
-            proj = lambda A: A - (A @ Q) @ Q.T           # noqa: E731 - rows of A
-        else:
-            proj = lambda A: A                            # noqa: E731
-        G = np.column_stack([band_spectrum(wr, b["center_nm"], b["fwhm_nm"], b["shape"])
-                             for b in bands])
+        m = C.shape[1]
+        G = np.column_stack([band_line(wr, b) for b in bands])
         g = np.vstack([band_time(t_edges, b["t_ps"], b["width_ps"], profile) for b in bands])
-        Pg = proj(g)                                      # (K x n_t)
-        PD = proj(Dr)
-        # amplitudes >= 0 from the K x K normal equations: band k's column
-        # is G[:, k] (x) Pg[k], so M = (G'G) * (Pg Pg') and b = sum_i G_ik (PD Pg')_ik
-        M = (G.T @ G) * (Pg @ Pg.T)
-        rhs = np.einsum("ik,ik->k", G, PD @ Pg.T)
-        M = M + np.eye(len(bands)) * (1e-12 * np.trace(M) + 1e-300)
-        L, _ = cho_factor(M, lower=True)
-        L = np.tril(L)
-        amps, _ = nnls(L.T, solve_triangular(L, rhs, lower=True))
-        S = (G * amps) @ g                                # scatter on the used rows
-        if C.shape[1]:
-            das = np.linalg.lstsq(C, (Dr - S).T, rcond=None)[0].T
-            F = das @ C.T
+        if Wt is None:
+            # one projection for every curve: the emission basis is shared
+            if m:
+                Q, _ = np.linalg.qr(C)
+                proj = lambda A: A - (A @ Q) @ Q.T           # noqa: E731 - rows of A
+            else:
+                proj = lambda A: A                            # noqa: E731
+            Pg, PD = proj(g), proj(Dr)
+            # band k's column is G[:, k] (x) Pg[k]: M = (G'G) * (Pg Pg')
+            amps = amplitudes((G.T @ G) * (Pg @ Pg.T), np.einsum("ik,ik->k", G, PD @ Pg.T))
+            S = (G * amps) @ g
+            if m:
+                das = np.linalg.lstsq(C, (Dr - S).T, rcond=None)[0].T
+            else:
+                das = np.zeros((Dr.shape[0], 0))
+            wres = PD - (G * amps) @ Pg
         else:
-            das = np.zeros((Dr.shape[0], 0))
-            F = np.zeros_like(Dr)
-        return amps, das, S, F, (Dr - S - F), PD - (G * amps) @ Pg
+            # each curve has its own weights, so its own projection
+            y = Wt * Dr                                   # (n, t)
+            Wg = Wt[:, None, :] * g[None]                 # (n, K, t)
+            if m:
+                Q, R = np.linalg.qr(Wt[:, :, None] * C[None])        # (n, t, m), (n, m, m)
+                y = y - np.einsum("itm,im->it", Q, np.einsum("itm,it->im", Q, y))
+                Wg = Wg - np.einsum("itm,ikm->ikt", Q, np.einsum("itm,ikt->ikm", Q, Wg))
+            X = G[:, :, None] * Wg                        # (n, K, t)
+            amps = amplitudes(np.einsum("ikt,ilt->kl", X, X), np.einsum("ikt,it->k", X, y))
+            S = (G * amps) @ g
+            if m:
+                rhs = np.einsum("itm,it->im", Q, Wt * (Dr - S))
+                das = np.linalg.solve(R, rhs[:, :, None])[:, :, 0]
+            else:
+                das = np.zeros((Dr.shape[0], 0))
+            wres = y - np.einsum("k,ikt->it", amps, X)
+        F = das @ C.T if m else np.zeros_like(Dr)
+        return amps, das, S, F, (Dr - S - F), wres, g, G
 
     x0 = np.array([f[1] for f in free])
     if free:
@@ -400,11 +648,14 @@ def fit_scatter(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, bands, *,
         converged = bool(sol.success)
     else:
         x, converged = x0, True
-    amps, das_r, S_r, F_r, R_r, _ = solve(x)
+    amps, das_r, S_r, F_r, R_r, W_r, g_fit, G_fit = solve(x)
 
-    for b, a in zip(bands, amps):
+    lines = _measured_lines(wr, R_r, g_fit, G_fit, amps, bands, max_fwhm_nm)
+    for b, a, line in zip(bands, amps, lines):
         b["amp"] = float(a)
         b["kind"] = b.get("kind") or band_kind(b["center_nm"], excitation_nm)
+        if line is not None:
+            b["measured_dx"], b["measured_y"] = line[0].tolist(), line[1].tolist()
     # Raman shifts count from the fitted Rayleigh line when there is one
     ray = [b for b in bands if b["amp"] > 0 and band_kind(b["center_nm"], excitation_nm) == "rayleigh"]
     ref = max(ray, key=lambda b: b["amp"])["center_nm"] if ray else excitation_nm
@@ -419,6 +670,9 @@ def fit_scatter(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, bands, *,
         out[rows] = A
         return out
 
+    S_full, F_full = full(S_r), full(F_r)
+    quality = removal_quality(D, S_full, F_full, wls, t_edges, bands, irf_fwhm_ps)
+
     warnings = []
     for (ref, _, lo, hi), v in zip(free, x):
         if min(v - lo, hi - v) <= 1e-3 * (hi - lo):
@@ -430,15 +684,25 @@ def fit_scatter(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, bands, *,
         if b["amp"] <= 0:
             warnings.append(f"band {k + 1} ({b['center_nm']:.1f} nm) has no amplitude: "
                             "it is not in this map")
-        elif step and b["fwhm_nm"] < step:
+        elif step and not b.get("line_y") and b["fwhm_nm"] < step:
             warnings.append(f"band {k + 1} is narrower ({b['fwhm_nm']:.1f} nm) than the "
                             f"curve spacing ({step:.1f} nm): its width is not resolved")
+        q = quality[k]
+        if q is not None and q["removed"] < min(0.9, 1.0 - q["noise_floor"] - 0.05):
+            warnings.append(f"band {k + 1}: only {100 * q['removed']:.0f} % of it was taken out "
+                            f"(noise allows {100 * (1 - q['noise_floor']):.0f} %)")
+        if q is not None and q["undershoot"] > 0.02:
+            warnings.append(f"band {k + 1}: the cleaned spectrum dips {100 * q['undershoot']:.1f} % "
+                            "of the line below 0")
     if not converged:
         warnings.append("the fit stopped before it converged")
 
     return {"bands": bands, "taus": list(cur_taus), "has_inf": bool(has_inf),
-            "das": full(das_r), "S": full(S_r), "F": full(F_r), "resid": full(R_r),
-            "rms": float(np.sqrt(np.mean(R_r ** 2))), "rows": rows,
+            "das": full(das_r), "S": S_full, "F": F_full, "resid": full(R_r),
+            "rms": float(np.sqrt(np.mean(R_r ** 2))),
+            "chi2": float(np.mean(W_r ** 2)) if Wt is not None else None,
+            "weighting": "poisson" if Wt is not None else "none",
+            "quality": quality, "rows": rows,
             "irf_peak_ps": float(irf_peak_ps), "irf_fwhm_ps": float(irf_fwhm_ps),
             "excitation_nm": excitation_nm, "width_tol": width_tol,
             "time_shape": "irf" if profile is not None else "gaussian",
@@ -476,7 +740,7 @@ def entry_from_fit(res, solvent, excitation_nm, source="", note="", wl_offset=0.
     ref = max(ray, key=lambda b: b["amp"])["center_nm"] if ray else float(excitation_nm)
     bands = []
     for b in sorted(kept, key=lambda b: b["center_nm"]):
-        kind = band_kind(b["center_nm"], excitation_nm)
+        kind = b.get("kind") if b.get("kind") in KINDS else band_kind(b["center_nm"], excitation_nm)
         bands.append({
             "kind": kind,
             "center_nm": round(b["center_nm"], 3),
@@ -487,6 +751,9 @@ def entry_from_fit(res, solvent, excitation_nm, source="", note="", wl_offset=0.
             "width_ps": round(b["width_ps"], 2),
             "width_ratio": round(b["width_ps"] / res["irf_fwhm_ps"], 4),
             "rel_amp": round(b["amp"] / top, 5)})
+        if b.get("measured_y"):
+            bands[-1]["line_dx"] = [round(v, 3) for v in b["measured_dx"]]
+            bands[-1]["line_y"] = [round(v, 5) for v in b["measured_y"]]
     return {"solvent": name, "excitation_nm": float(excitation_nm), "shift_ref_nm": round(ref, 3),
             "created": datetime.datetime.now().isoformat(timespec="seconds"),
             "source": os.path.basename(source or ""), "note": str(note),
@@ -497,11 +764,12 @@ def entry_from_fit(res, solvent, excitation_nm, source="", note="", wl_offset=0.
 
 
 def bands_from_entry(entry, irf_peak_ps, irf_fwhm_ps, excitation_nm=None,
-                     width_tol=WIDTH_TOL, wl_offset=None):
+                     width_tol=WIDTH_TOL, wl_offset=None, measured_lines=True):
     """Starting bands for a sample from a database entry.
 
     Raman bands keep their shift: with another excitation wavelength they
-    move to where that shift puts them (Rayleigh goes to the excitation).
+    move to where that shift puts them (Rayleigh goes to the excitation, an
+    instrument line keeps its distance in nm from it).
     The time width is the stored ratio times the sample's IRF FWHM, kept in
     the +/- width_tol range; the time position the stored offset from the
     sample's IRF peak. ``wl_offset``: the OFFSET the sample is shown with -
@@ -518,18 +786,25 @@ def bands_from_entry(entry, irf_peak_ps, irf_fwhm_ps, excitation_nm=None,
     ref = float(entry.get("shift_ref_nm", exc0)) + (exc - exc0)
     out = []
     for b in entry["bands"]:
+        kind = b.get("kind") if b.get("kind") in KINDS else "raman"
+        if kind == "raman" and band_kind(float(b["center_nm"]), exc0) == "instrument":
+            kind = "instrument"         # stored before 'instrument' was a kind
         if not moved:
             c = float(b["center_nm"])
-        elif b["kind"] == "rayleigh":
+        elif kind in ("rayleigh", "instrument"):
+            # Rayleigh sits on the laser; an instrument line keeps its
+            # distance from it in nm, not a Raman shift (excitation_check)
             c = exc + (float(b["center_nm"]) - exc0)
         else:
             c = center_from_shift(ref, b["shift_cm1"])
         ratio = float(np.clip(b.get("width_ratio", 1.0), 1 - width_tol, 1 + width_tol))
-        out.append({"kind": b["kind"], "center_nm": c, "fwhm_nm": float(b["fwhm_nm"]),
+        out.append({"kind": kind, "center_nm": c, "fwhm_nm": float(b["fwhm_nm"]),
                     "shape": float(b.get("shape", 2.0)),
                     "t_ps": float(irf_peak_ps) + float(b.get("t_offset_ps", 0.0)),
                     "width_ps": ratio * float(irf_fwhm_ps),
                     "amp": float(b.get("rel_amp", 1.0))})
+        if measured_lines and b.get("line_y"):
+            out[-1]["line_dx"], out[-1]["line_y"] = list(b["line_dx"]), list(b["line_y"])
     return out
 
 
