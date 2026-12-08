@@ -12,7 +12,7 @@ from matplotlib.gridspec import GridSpec
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from ..scatter import (MAX_BAND_FWHM_NM, WIDTH_TOL, ScatterStopped, SolventDB, band_kind,
+from ..scatter import (DB_CENTER_TOL_NM, MAX_BAND_FWHM_NM, WIDTH_TOL, ScatterStopped, SolventDB, band_kind,
                        bands_from_entry, detect_bands, entry_from_fit, fit_scatter,
                        irf_profile_of)
 from ..theme import ACCENT, BG, FIXED_FONT, INK, INK_DIM, INK_FAINT, LINE, PANEL, PIN, px
@@ -352,8 +352,9 @@ class ScatterDialog(_FitDialog):
             return
         bands = bands_from_entry(entry, peak, fw, exc, wtol, wl_offset=self.model.wl_offset)
         self.table.set_bands(bands)
-        # a stored solvent: its lines are known, so only small moves are allowed
-        self.var_ctol.set("2")
+        # a stored solvent: its lines are known, but a repeat measurement can
+        # put them a little elsewhere - the fit moves each centre within this
+        self.var_ctol.set(f"{DB_CENTER_TOL_NM:g}")
         self.var_fix_fw.set(True)
         self.var_free_shape.set(any(b.get("shape", 2.0) != 2.0 for b in bands))
         if entry.get("time_shape") == "gaussian" or self.model.irf is None:

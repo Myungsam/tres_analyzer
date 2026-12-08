@@ -40,6 +40,7 @@ from .paths import user_dir
 
 MAX_BAND_FWHM_NM = 10.0      # a scatter band is narrower than this
 MIN_BAND_FWHM_NM = 0.2       # ... and wider than this (the fit's lower limit)
+DB_CENTER_TOL_NM = 3.0       # a stored line may move this far in a sample (repeat measurements differ)
 MAX_SHAPE = 8.0              # the flattest line shape a free fit may take
 WIDTH_TOL = 0.10             # time FWHM = IRF FWHM x (1 +/- WIDTH_TOL)
 RAYLEIGH_TOL_NM = 5.0        # a band this close to the excitation is Rayleigh

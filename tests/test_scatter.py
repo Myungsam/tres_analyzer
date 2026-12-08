@@ -11,6 +11,7 @@ SC-3  the database: save, read back, replace the same solvent + excitation, an u
 SC-4  bands_from_entry: same excitation -> same lines; another excitation -> Raman keeps its shift in cm-1
 SC-5  a sample: the solvent's entry, fitted again with tight limits, takes the scatter out and leaves the emission
 SC-6  TRESModel: removal on / off, across BIN, crop, OFFSET, t0 and copy_settings_from
+SC-8  a sample whose lines moved (repeat measurement): the stored centres are refitted within +/-3 nm
 SC-7  the window (needs Tk and a display): detect, fit, save, load, apply, switch off in the main window
 """
 import os
@@ -242,7 +243,7 @@ if section("SC-5"):
     start = sc.bands_from_entry(entry, m.irf_peak_ps, m.irf_fwhm_ps)
     t = time.time()
     r = sc.fit_scatter(D, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, start, taus=[1000.0], fix_fwhm=True,
-                       center_tol_nm=2.0, excitation_nm=EXC, profile=sc.irf_profile_of(m))
+                       center_tol_nm=sc.DB_CENTER_TOL_NM, excitation_nm=EXC, profile=sc.irf_profile_of(m))
     print(f"      (sample fit {time.time() - t:.1f} s)")
     ratio = [rb["amp"] / sb["amp"] for rb, sb in zip(sorted(r["bands"], key=lambda b: b["center_nm"]),
                                                      sorted(res["bands"], key=lambda b: b["center_nm"]))]
@@ -256,6 +257,27 @@ if section("SC-5"):
     left_after = np.abs(D - r["S"] - em)[cells].sum() / em[cells].sum()
     check("under the Raman line the map is the emission again", left_after < 0.15 and left_after < left_before / 3,
           (left_before, left_after))
+
+if section("SC-8"):
+    # a repeat measurement: the sample's lines sit 2.5 nm (and -2 nm) away from the stored ones
+    _, _, _, res = solvent_fit()
+    entry = sc.entry_from_fit(res, "DMSO", EXC, "solvent.phu")
+    m = TRESModel(read_phu(SAMP))
+    i0, i1 = fit_window(m)
+    edges = m.t_edges_record()[i0:i1 + 1]
+    prof = sc.irf_profile_of(m)
+    true = sorted(res["bands"], key=lambda b: b["center_nm"])
+    moved = [dict(true[0], center_nm=true[0]["center_nm"] + 2.5), dict(true[1], center_nm=true[1]["center_nm"] - 2.0)]
+    rng = np.random.default_rng(3)
+    D = rng.poisson(sc.scatter_map(moved, m.wls, edges, prof) + 3.0) - 3.0
+    start = sc.bands_from_entry(entry, m.irf_peak_ps, m.irf_fwhm_ps)
+    r = sc.fit_scatter(D, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, start, fix_fwhm=True,
+                       center_tol_nm=sc.DB_CENTER_TOL_NM, excitation_nm=EXC, profile=prof)
+    got = sorted(r["bands"], key=lambda b: b["center_nm"])
+    err = [g["center_nm"] - t["center_nm"] for g, t in zip(got, moved)]
+    check("the centres are found again within +/-3 nm of the stored ones", all(abs(e) < 0.3 for e in err), err)
+    check("and never further than 3 nm", all(abs(g["center_nm"] - b["center_nm"]) <= 3 + 1e-9
+                                              for g, b in zip(got, start)))
 
 if section("SC-6"):
     m, _, _, res = solvent_fit()
@@ -364,7 +386,7 @@ if section("SC-7"):
         check("the entry is offered", w.var_entry.get().startswith("TestSolvent"), w.var_entry.get())
         w._load_entry()
         check("load fills the table and tightens the limits",
-              len(w.table.rows) == 2 and w.var_fix_fw.get() and w.var_ctol.get() == "2")
+              len(w.table.rows) == 2 and w.var_fix_fw.get() and w.var_ctol.get() == "3")
         w.var_taus.set("1000")
         w.run_fit()
         check("sample fit finishes", wait(lambda: not w._running) and w._last is not None, w.var_status.get())
