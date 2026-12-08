@@ -9,7 +9,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 이 문서는 프로그램의 구성 요소와 그 사이의 데이터 흐름을 설명한다. 모든 다이어그램 아래에는 같은 내용을 표로 다시 적었다.
 
-- 대상: `tcspc_analysis/` 패키지 (파일 28개, 9,139줄)
+- 대상: `tcspc_analysis/` 패키지 (파일 28개, 9,319줄)
 - 실행: 프로젝트 폴더에서 `python -m tcspc_analysis [file.phu]`, 또는 같은 일을 하는 스크립트 `run_tcspc_analysis.py`
 - GUI: Tkinter(ttk) + matplotlib(TkAgg 백엔드)
 
@@ -27,7 +27,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `util.py` | 102 | 헬퍼: 파장 → RGB 변환, 피크/FWHM 계산 | `wavelength_to_rgb`, `fwhm_of`, `short_name` |
 | `origin.py` | 102 | Origin 쓰기: 워크북·워크시트 찾기와 채우기 | `_origin_book1`, `_origin_sheet`, `_origin_fill_tres`, `_origin_fill_steady`, `_origin_fill_table` |
 | `fitting.py` | 851 | 피팅 커널: IRF 컨볼루션 지수 모델, 단일 곡선 피팅, 전역 피팅, EADS 변환 | `exp_irf_conv`, `stretched_irf_conv`, `build_ga_basis`, `fit_single_trace`, `fit_global_analysis`, `compute_eads_from_dads` |
-| `scatter.py` | 624 | 용매 산란(Rayleigh, Raman) 모델: Gaussian 선 모양 × 측정 IRF(또는 Gaussian) 시간 모양의 밴드, 시료 발광과 함께 맞추는 전역 피팅, 밴드 지도, 용매 데이터베이스(JSON) | `fit_scatter`, `detect_bands`, `scatter_map`, `IRFProfile`, `irf_profile_of`, `SolventDB`, `entry_from_fit`, `bands_from_entry` |
+| `scatter.py` | 768 | 용매 산란(Rayleigh, Raman) 모델: Gaussian 선 모양 × 측정 IRF(또는 Gaussian) 시간 모양의 밴드, 시료 발광과 함께 맞추는 전역 피팅, 밴드 지도, 용매 데이터베이스(JSON) | `fit_scatter`, `detect_bands`, `scatter_map`, `band_line`, `removal_quality`, `IRFProfile`, `irf_profile_of`, `SolventDB`, `entry_from_fit`, `bands_from_entry` |
 | `model.py` | 447 | 모델: TRES 데이터의 리비닝, 자르기, solvent 차감, 마스크, 산란 제거, 배경 제거. solvent 파일 호환성 검사, 지도의 파장 축 배치 | `TRESModel`, `solvent_mismatch`, `wavelength_grid`, `BG_WINDOW_PS` |
 | `theme.py` | 238 | 색상 상수(버튼 역할 색 포함), 이름 붙인 글꼴, ttk 테마와 역할별 버튼 스타일, 그림 축 꾸미기, 화면 배율 처리 | `apply_theme`, `shade_wl_masks`, `style_plot_ax`, `preview_norm_cmap`, `dpi_aware`, `ui_scale`, `px`, `scaled_geometry`, `ROLES`, `UI_FONT`, `FIXED_FONT` |
 | `ui.py` | 234 | 창들이 함께 쓰는 위젯 조각: 역할 색 버튼, 제목 있는 묶음, 화살표로 값을 바꾸는 숫자 칸, 그림 도구 막대, `.opju`에 따라 색이 바뀌는 내보내기 버튼 | `button`, `group`, `spin`, `NavToolbar`, `attach_toolbar`, `ExportButtons` |
@@ -41,7 +41,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `dialogs/mask.py` | 172 | Mask 창 | `MaskDialog` |
 | `dialogs/kinetics.py` | 418 | Kinetics 창 | `KineticsDialog` |
 | `dialogs/global_analysis.py` | 539 | Global analysis 창 | `GlobalAnalysisDialog` |
-| `dialogs/scatter.py` | 596 | Scatter 창: 밴드 찾기·불러오기, 산란 피팅, 지도에서 빼기, 용매 데이터베이스 저장·삭제 | `ScatterDialog`, `BandTable` |
+| `dialogs/scatter.py` | 632 | Scatter 창: 밴드 찾기·불러오기, 산란 피팅, 지도에서 빼기, 용매 데이터베이스 저장·삭제 | `ScatterDialog`, `BandTable` |
 | `viewer_figure.py` | 827 | TRES 탭의 일부: 그림(지도, decay, spectrum, steady state, 컬러바)을 그리는 일과 마우스 조작(커서, 고정, 확대 사각형) | `_MapFigure` |
 | `viewer_export.py` | 614 | TRES 탭의 일부: 지도 그림, 지도·steady-state CSV, Origin 프로젝트 쓰기, 피팅 창의 내보내기가 거치는 경로 | `_Export`, `CSV_NUMBER` |
 | `viewer.py` | 637 | TRES 탭: 설정 줄, 파일 열기, 설정 적용, 팝업 창 관리. 위 두 모듈의 클래스를 물려받음 | `TRESViewer` |
@@ -465,7 +465,9 @@ flowchart LR
 
 | 가정 | 내용 |
 |---|---|
-| 선 모양 | 밴드마다 Gaussian(`band_spectrum`, 지수 2). FWHM의 상한은 `MAX_BAND_FWHM_NM`(10 nm, 창에서 바꿀 수 있음). "Flat-top shape"를 켜면 지수가 2에서 `MAX_SHAPE`까지 움직임 |
+| 선 모양 | 순수 용매를 맞출 때는 밴드마다 Gaussian(`band_spectrum`, 지수 2). FWHM의 상한은 `MAX_BAND_FWHM_NM`(10 nm, 창에서 바꿀 수 있음). "Flat-top shape"를 켜면 지수가 2에서 `MAX_SHAPE`까지 움직임. 피팅이 끝나면 맞춘 선에 그 밴드의 시간 모양으로 남은 잔차를 더해 실제 선 모양(분광기 슬릿 함수, 날개 포함)을 재고(`_measured_lines`), 데이터베이스에 함께 저장. 시료에서는 그 모양을 중심만 옮겨 씀(`band_line`, PCHIP 보간) |
+| 가중 | 기본은 모든 칸 같은 무게. `weighting="poisson"`이면 칸마다 1/√(count+1)이고, 곡선마다 발광 기저의 사영이 달라짐(배치 QR). DMSO·toluene 기록에서는 오히려 덜 빠져서 기본값이 아님 |
+| 제거율 | `removal_quality`: 밴드 ±max(8 nm, 1.5 FWHM), IRF 봉우리 ±3 FWHM 칸에서 1 − (D − S − F의 절댓값 합) / (D − F의 절댓값 합), 같은 칸의 Poisson 잡음만으로 남는 몫(`noise_floor`), 펄스 동안 스펙트럼이 0 아래로 처지는 정도(`undershoot`). 보고서에 밴드마다 표시하고, 낮으면 경고 |
 | 시간 모양 | 기본은 측정한 IRF 곡선(`IRFProfile`): 펄스 앞의 배경을 빼고 봉우리 앞 5 FWHM부터 뒤 30 ns까지. IRF가 없으면 Gaussian. 밴드마다 위치(IRF 봉우리 ± 설정값)와 폭(IRF FWHM × (1 ± `WIDTH_TOL`), 기본 ±10 %)을 맞춤 |
 | 시료 발광 | IRF로 시작하는 지수 감쇠의 합(`taus`, 측정 IRF와 컨볼루션). 성분마다 파장별 진폭(DAS)이 자유. 가장 짧은 τ의 기본값은 IRF FWHM: 그보다 짧고 스펙트럼이 자유로운 성분은 산란과 구별되지 않음 |
 | 진폭 | 밴드 진폭은 밴드 중심에서 시간 전체에 걸친 count 합. 0 이상(`nnls`). 파장·시간의 bin과 무관하므로 `scatter_map`이 어떤 BIN, crop, offset에서도 같은 밴드를 다시 그림 |
@@ -488,7 +490,7 @@ flowchart TD
 | 단계 | 담당 | 내용 |
 |---|---|---|
 | 시작값 | `detect_bands` | IRF 봉우리 ±1.5 FWHM의 합에서 3–6 FWHM 뒤의 평균(같은 bin 수로 환산)을 뺀 스펙트럼의 봉우리 중, 가장 큰 것의 0.2 % 이상 두드러지고 반높이 폭이 FWHM 상한의 두 배 이하인 것 |
-| 데이터베이스 항목 | `entry_from_fit` | 용매 이름, 들뜸 파장, 밴드마다 종류(들뜸 ±5 nm면 `rayleigh`), 중심, Raman shift(cm⁻¹), FWHM, 선 모양 지수, IRF 봉우리 대비 시간 위치, 시간 폭과 그 IRF 대비 비율, 상대 진폭. 진폭이 0인 밴드는 저장하지 않음 |
+| 데이터베이스 항목 | `entry_from_fit` | 용매 이름, 들뜸 파장, 밴드마다 종류(들뜸 ±5 nm면 `rayleigh`), 중심, Raman shift(cm⁻¹), FWHM, 선 모양 지수, 측정한 선 모양(`line_dx`, `line_y`), IRF 봉우리 대비 시간 위치, 시간 폭과 그 IRF 대비 비율, 상대 진폭. 진폭이 0인 밴드는 저장하지 않음 |
 | 저장 | `SolventDB` | JSON 파일 하나(`default_db_path`: 환경 변수 `TCSPC_SOLVENT_DB`, 없으면 프로그램 폴더의 `solvent_scatter_db.json`). 같은 용매 이름(대소문자 무시)과 들뜸 파장(0.5 nm 안)은 덮어씀. 읽을 수 없는 파일은 덮어쓰지 않음(`open_or_empty`) |
 | 시료에 적용 | `bands_from_entry` | 같은 들뜸이면 저장된 중심 그대로, 다른 들뜸이면 Raman 밴드는 같은 shift 자리로 이동. 시간 폭은 저장된 비율 × 시료의 IRF FWHM(±10 % 안으로 자름) |
 | 지도에서 빼기 | `TRESModel.set_scatter`, `scatter_model`, `subtract_background` | 밴드는 파일의 nm와 기록 시간으로 보관하고 다시 그릴 때마다 현재 격자에 계산. 본 화면 Solvent 묶음의 Remove scatter 체크박스가 `scatter_sub`를 켜고 끔. 처리 조건 줄(`_export_note`)에 제거한 밴드의 파장이 들어감 |

@@ -12,6 +12,8 @@ SC-4  bands_from_entry: same excitation -> same lines; another excitation -> Ram
 SC-5  a sample: the solvent's entry, fitted again with tight limits, takes the scatter out and leaves the emission
 SC-6  TRESModel: removal on / off, across BIN, crop, OFFSET, t0 and copy_settings_from
 SC-8  a sample whose lines moved (repeat measurement): the stored centres are refitted within +/-3 nm
+SC-9  a line that is not a Gaussian: its measured shape goes into the database and takes out more; the
+      removal figures; Poisson weighting
 SC-7  the window (needs Tk and a display): detect, fit, save, load, apply, switch off in the main window
 """
 import os
@@ -245,8 +247,9 @@ if section("SC-5"):
     r = sc.fit_scatter(D, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, start, taus=[1000.0], fix_fwhm=True,
                        center_tol_nm=sc.DB_CENTER_TOL_NM, excitation_nm=EXC, profile=sc.irf_profile_of(m))
     print(f"      (sample fit {time.time() - t:.1f} s)")
-    ratio = [rb["amp"] / sb["amp"] for rb, sb in zip(sorted(r["bands"], key=lambda b: b["center_nm"]),
-                                                     sorted(res["bands"], key=lambda b: b["center_nm"]))]
+    # (compared as scatter maps: the entry's measured line and the fitted Gaussian differ a little in shape)
+    ratio = [float(np.nansum(r["S"][np.abs(m.wls - c) < 10]) / np.nansum(res["S"][np.abs(m.wls - c) < 10]))
+             for c in (EXC, RAMAN)]
     check("the sample's scatter is half the solvent's", all(abs(x - 0.5) < 0.05 for x in ratio), ratio)
     check("the emission lifetime is found", abs(r["taus"][0] - 2500) < 150, r["taus"])
     em = EMISSION.reshape(EMISSION.shape[0], -1, m.rebin).sum(axis=2)[:, i0:i1]   # on the map's bins
@@ -278,6 +281,58 @@ if section("SC-8"):
     check("the centres are found again within +/-3 nm of the stored ones", all(abs(e) < 0.3 for e in err), err)
     check("and never further than 3 nm", all(abs(g["center_nm"] - b["center_nm"]) <= 3 + 1e-9
                                               for g, b in zip(got, start)))
+
+if section("SC-9"):
+    m = TRESModel(read_phu(SOLV))
+    i0, i1 = fit_window(m)
+    edges = m.t_edges_record()[i0:i1 + 1]
+    prof = sc.irf_profile_of(m)
+    flat = [dict(center_nm=EXC + 0.4, fwhm_nm=8.0, shape=5.0, t_ps=m.irf_peak_ps, width_ps=m.irf_fwhm_ps, amp=2e6),
+            dict(center_nm=RAMAN, fwhm_nm=8.0, shape=5.0, t_ps=m.irf_peak_ps, width_ps=m.irf_fwhm_ps, amp=1.2e5)]
+    rng = np.random.default_rng(5)
+    D = rng.poisson(sc.scatter_map(flat, m.wls, edges, prof) + 3.0) - 3.0
+    start = sc.detect_bands(D, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, n_max=2, excitation_nm=EXC)
+    gauss = sc.fit_scatter(D, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, start, excitation_nm=EXC, profile=prof)
+    check("every band gets a measured line shape", all(b.get("measured_y") for b in gauss["bands"]))
+    entry = sc.entry_from_fit(gauss, "flat", EXC, wl_offset=0.0)
+    check("... and it is stored with the entry", all(b.get("line_y") for b in entry["bands"]))
+    back = sc.bands_from_entry(entry, m.irf_peak_ps, m.irf_fwhm_ps)
+    check("bands_from_entry hands it on (and not when asked for Gaussians)",
+          all(b.get("line_y") for b in back) and not any(b.get("line_y") for b in sc.bands_from_entry(
+              entry, m.irf_peak_ps, m.irf_fwhm_ps, measured_lines=False)))
+    shifted = rng.poisson(sc.scatter_map([dict(b, center_nm=b["center_nm"] + 1.5) for b in flat],
+                                         m.wls, edges, prof) + 3.0) - 3.0
+    g2 = sc.fit_scatter(shifted, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps,
+                        sc.bands_from_entry(entry, m.irf_peak_ps, m.irf_fwhm_ps, measured_lines=False),
+                        fix_fwhm=True, center_tol_nm=3, excitation_nm=EXC, profile=prof)
+    l2 = sc.fit_scatter(shifted, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, back,
+                        center_tol_nm=3, excitation_nm=EXC, profile=prof)
+    rg = [q["removed"] for q in g2["quality"]]
+    rl = [q["removed"] for q in l2["quality"]]
+    check("the measured shape takes out more than the Gaussian", all(a > b for a, b in zip(rl, rg)), (rg, rl))
+    check("... close to what the noise allows", all(q["removed"] > 1 - q["noise_floor"] - 0.03 for q in l2["quality"]),
+          [(q["removed"], 1 - q["noise_floor"]) for q in l2["quality"]])
+    check("... and its centre still moves (+1.5 nm)", all(abs(b["center_nm"] - f["center_nm"] - 1.5) < 0.3
+                                                          for b, f in zip(sorted(l2["bands"], key=lambda b: b["center_nm"]), flat)))
+    check("the Gaussian fit's dip below 0 is reported", max(q["undershoot"] for q in g2["quality"]) > 0.005,
+          [q["undershoot"] for q in g2["quality"]])
+    exact = sc.removal_quality(shifted, sc.scatter_map([dict(b, center_nm=b["center_nm"] + 1.5) for b in flat],
+                                                         m.wls, edges, prof), np.zeros_like(shifted),
+                               m.wls, edges, [dict(b, center_nm=b["center_nm"] + 1.5) for b in flat], m.irf_fwhm_ps)
+    check("the true scatter takes out what the noise allows", all(abs(q["removed"] - (1 - q["noise_floor"])) < 0.05
+                                                                 for q in exact), exact)
+    # Poisson weighting, on a line the model describes exactly: the same centre and amplitude, chi2 near 1
+    one = [dict(center_nm=451.9, fwhm_nm=8.0, t_ps=m.irf_peak_ps, width_ps=m.irf_fwhm_ps, amp=2e6)]
+    Dg = rng.poisson(sc.scatter_map(one, m.wls, edges, prof) + 3.0) - 3.0
+    kw = dict(center_tol_nm=3, fix_fwhm=True, fix_t=True, fix_width=True, profile=prof)
+    plain = sc.fit_scatter(Dg, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, [dict(one[0], center_nm=450.4)], **kw)
+    w = sc.fit_scatter(Dg, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, [dict(one[0], center_nm=450.4)],
+                       weighting="poisson", taus=[2000.0], **kw)
+    check("Poisson weighting (with an emission term): centre and amplitude as without",
+          abs(w["bands"][0]["center_nm"] - 451.9) < 0.02 and abs(w["bands"][0]["amp"] / 2e6 - 1) < 0.002
+          and abs(plain["bands"][0]["center_nm"] - 451.9) < 0.02, (w["bands"][0], plain["bands"][0]))
+    check("... and chi2 per cell near 1", w["weighting"] == "poisson" and 0.5 < w["chi2"] < 3 and plain["chi2"] is None,
+          w["chi2"])
 
 if section("SC-6"):
     m, _, _, res = solvent_fit()

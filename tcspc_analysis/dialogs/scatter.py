@@ -21,6 +21,8 @@ from .common import _FitDialog, _style_analysis_ax, fmt_ps, in_range, ink_legend
 
 MAX_BANDS = 6
 PROFILES = ("measured IRF", "Gaussian")
+LINES = ("Gaussian", "measured (from database)")
+WEIGHTS = ("none", "Poisson (1/sqrt(counts))")
 
 
 class BandTable(ttk.Frame):
@@ -156,6 +158,16 @@ class ScatterDialog(_FitDialog):
         self.var_free_shape = tk.BooleanVar(value=False)
         ttk.Checkbutton(fr, text="Flat-top shape (not Gaussian)",
                         variable=self.var_free_shape).pack(side="left", padx=(10, 0))
+        fr = ttk.Frame(g); fr.pack(fill="x", pady=1)
+        ttk.Label(fr, text="Line shape:", width=24).pack(side="left")
+        self.var_line = tk.StringVar(value=LINES[0])
+        ttk.Combobox(fr, textvariable=self.var_line, values=LINES, width=22,
+                     state="readonly").pack(side="left", padx=(4, 0))
+        fr = ttk.Frame(g); fr.pack(fill="x", pady=1)
+        ttk.Label(fr, text="Weighting:", width=24).pack(side="left")
+        self.var_weight = tk.StringVar(value=WEIGHTS[0])
+        ttk.Combobox(fr, textvariable=self.var_weight, values=WEIGHTS, width=22,
+                     state="readonly").pack(side="left", padx=(4, 0))
         fr = ttk.Frame(g); fr.pack(fill="x", pady=1)
         ttk.Label(fr, text="Time profile:", width=24).pack(side="left")
         self.var_prof = tk.StringVar(value=PROFILES[0] if m.irf is not None else PROFILES[1])
@@ -336,6 +348,7 @@ class ScatterDialog(_FitDialog):
         self.table.set_bands(bands)
         self.var_ctol.set("5")
         self.var_fix_fw.set(False)
+        self.var_line.set(LINES[0])
         self.var_status.set(f"{len(bands)} band(s) detected - check them, then Run fit.")
 
     def _load_entry(self):
@@ -350,6 +363,8 @@ class ScatterDialog(_FitDialog):
         except ValueError as exc_:
             messagebox.showwarning("Invalid input", str(exc_), parent=self.win)
             return
+        has_lines = any(b.get("line_y") for b in entry["bands"])
+        self.var_line.set(LINES[1] if has_lines else LINES[0])
         bands = bands_from_entry(entry, peak, fw, exc, wtol, wl_offset=self.model.wl_offset)
         self.table.set_bands(bands)
         # a stored solvent: its lines are known, but a repeat measurement can
@@ -413,6 +428,14 @@ class ScatterDialog(_FitDialog):
                                        "IRF curve (First curve is IRF). Use Gaussian.",
                                        parent=self.win)
                 return
+        if self.var_line.get() == LINES[0]:
+            for b in bands:
+                b.pop("line_dx", None); b.pop("line_y", None)
+        elif not any(b.get("line_y") for b in bands):
+            messagebox.showwarning("No measured line shape", "These bands have no measured line "
+                                   "shape: load a solvent from the database (saved with this "
+                                   "version), or choose Gaussian.", parent=self.win)
+            return
         for b in bands:
             b.setdefault("t_ps", peak)
             b.setdefault("width_ps", fw)
@@ -422,7 +445,8 @@ class ScatterDialog(_FitDialog):
         params = dict(taus=taus, has_inf=self.var_inf.get(), fix_fwhm=self.var_fix_fw.get(),
                       fix_shape=not self.var_free_shape.get(), center_tol_nm=ctol,
                       max_fwhm_nm=maxfw, width_tol=wtol, t_shift_ps=tshift,
-                      excitation_nm=exc, tau_min_ps=taumin, profile=profile)
+                      excitation_nm=exc, tau_min_ps=taumin, profile=profile,
+                      weighting="poisson" if self.var_weight.get() == WEIGHTS[1] else None)
         record = {"_rev": m.rev, "_t0": m.t0, "_wls": m.wls.copy(), "_wl_offset": m.wl_offset,
                   "_times": m.times[i0:i1].copy(), "_D": D,
                   "_shape": "irf" if profile is not None else "gaussian",
@@ -476,7 +500,18 @@ class ScatterDialog(_FitDialog):
         if res["taus"] or res["has_inf"]:
             lines.append("emission τ (ps): " + ", ".join(f"{t:.4g}" for t in res["taus"])
                          + (" + ∞" if res["has_inf"] else ""))
-        lines.append(f"RMS residual: {res['rms']:.4g} counts")
+        lines.append(f"RMS residual: {res['rms']:.4g} counts"
+                     + (f"; weighted chi2 per cell {res['chi2']:.3g}" if res.get("chi2") is not None else ""))
+        lines.append("removal (band ±max(8 nm, 1.5 FWHM), IRF peak ±3 FWHM):")
+        lines.append(f"{'#':>2} {'removed':>8} {'noise allows':>12} {'dip below 0':>11}")
+        for i, q in enumerate(res["quality"]):
+            if q is None:
+                lines.append(f"{i + 1:>2} {'-':>8}")
+            else:
+                lines.append(f"{i + 1:>2} {100 * q['removed']:7.1f}% {100 * (1 - q['noise_floor']):11.0f}%"
+                             f" {100 * q['undershoot']:10.1f}%")
+        lines.append(f"line shape: {'measured' if any(b.get('line_y') for b in res['bands']) else 'Gaussian'}"
+                     f"; weighting: {res['weighting']}")
         for w in res["warnings"]:
             lines.append("! " + w)
         self.txt.delete("1.0", "end")
@@ -539,7 +574,8 @@ class ScatterDialog(_FitDialog):
             return
         # the bands are kept in nm and ps of the record, not in bins: a later
         # BIN, crop, offset or background change rebuilds them on the new grid
-        m.set_scatter([b for b in res["bands"] if b["amp"] > 0], res["_shape"])
+        m.set_scatter([{k: v for k, v in b.items() if not k.startswith("measured_")}
+                       for b in res["bands"] if b["amp"] > 0], res["_shape"])
         m.scatter_sub = bool(m.scatter)
         m.subtract_background()
         res["_rev"] = m.rev                  # the removal is of this result: not stale

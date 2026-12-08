@@ -151,8 +151,9 @@ Apply 뒤의 본 화면입니다.
 
 1. 시료의 `.phu`를 열고 Scatter 창을 엽니다.
 2. **Database:**에서 용매를 고르고 **Load**를 누릅니다. 밴드가 시료의 IRF에 맞춰 채워지고, 중심 파장은 측정마다 조금씩 다를 수 있어 피팅에서 ±3 nm 안에서 다시 맞추고(**Centre may move by ±**), FWHM은 고정됩니다. 들뜸 파장이 다르면 Raman 밴드는 저장된 Raman shift 자리로 옮겨집니다.
-3. **τ start (ps):**에 시료 발광의 시작 수명을 적고 **Run fit**을 누릅니다. 산란의 세기(진폭)는 시료마다 새로 맞춥니다.
-4. **Apply removal**을 누르면 본 화면의 지도에서 산란이 빠집니다. 본 화면 Solvent 묶음의 **Remove scatter**로 켜고 끌 수 있고, BIN, Crop, Offset을 바꿔도 같은 밴드가 새 격자에서 다시 계산됩니다. 내보낸 파일의 처리 조건 줄에 뺀 밴드의 파장이 적힙니다.
+3. **τ start (ps):**에 시료 발광의 시작 수명을 적고 **Run fit**을 누릅니다. 산란의 세기(진폭)는 시료마다 새로 맞춥니다. **Line shape:**는 Load하면 `measured (from database)`가 됩니다. 용매를 맞출 때 잰 실제 선 모양(분광기 슬릿 함수와 날개 포함)을 그대로 옮겨 쓰므로 Gaussian보다 잘 빠집니다. **Weighting:**의 Poisson은 약한 밴드에 무게를 더 주지만, 지금까지의 용매 데이터에서는 오히려 덜 빠져서 기본값은 none입니다.
+4. 보고서의 **removal** 표에서 밴드마다 빠진 비율(removed), 잡음 때문에 그 이상은 뺄 수 없는 한계(noise allows), 뺀 뒤 스펙트럼이 0 아래로 처진 정도(dip below 0)를 확인합니다. removed가 한계보다 많이 낮거나 처짐이 2 %를 넘으면 경고가 함께 나옵니다.
+5. **Apply removal**을 누르면 본 화면의 지도에서 산란이 빠집니다. 본 화면 Solvent 묶음의 **Remove scatter**로 켜고 끌 수 있고, BIN, Crop, Offset을 바꿔도 같은 밴드가 새 격자에서 다시 계산됩니다. 내보낸 파일의 처리 조건 줄에 뺀 밴드의 파장이 적힙니다.
 
 ### 5. Kinetics: 한 파장의 감쇠 피팅
 
