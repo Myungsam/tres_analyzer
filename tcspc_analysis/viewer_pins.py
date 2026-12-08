@@ -118,11 +118,9 @@ class _Pins:
 
     def _forget_pins_and_staging(self):
         """Another file was opened: the pins, the CSVs staged for the Origin
-        project and the last Global-analysis result belonged to the old one
-        (the boxes keep their numbers)."""
+        project belonged to the old one (the boxes keep their numbers)."""
         self.pins = []
         self.opju_stage.clear()
-        self._ga_export = None
         if self._opju_win is not None and self._opju_win.alive:
             self._opju_win.refresh()
 

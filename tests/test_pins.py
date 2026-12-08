@@ -244,8 +244,8 @@ if root is not None:
     for kind in ("showerror", "showwarning", "showinfo"):
         setattr(mb, kind, lambda t="", msg="", _k=kind, **kw: boxes.append((_k, t, str(msg))))
     mb.askyesno = lambda *a, **k: True
-    save_as = {"path": None}
-    fd.asksaveasfilename = lambda **kw: save_as["path"]
+    save_as = {"path": None, "dirs": []}
+    fd.asksaveasfilename = lambda **kw: (save_as["dirs"].append(kw.get("initialdir")), save_as["path"])[1]
     root.report_callback_exception = lambda *a: cb_errors.append("".join(traceback.format_exception(*a)))
     theme.apply_theme(root)
     EXPORTS = os.path.join(TMP, "exports")
@@ -318,10 +318,15 @@ if root is not None:
         app.var_pin_wl.set("425"); app._pin_box_changed()
 
     if section("PIN-4"):
+        here = os.path.dirname(os.path.abspath(SAMPLE))
+        check("save dialogs open in the opened file's folder", app._save_dir() == here, app._save_dir())
+        check("no Export EADS CSV in the main window", not hasattr(app, "btn_export_eads")
+              and not hasattr(app, "export_eads_csv"))
         app.pins = [(550.0, 10.0), (425.0, 10.0)]
         app._draw_pins()
         save_as["path"] = os.path.join(EXPORTS, "run.csv")
         app.export_tres_csv(); pump(0.05)
+        check("the CSV dialog starts there", save_as["dirs"][-1] == here, save_as["dirs"][-1:])
         tres = os.path.join(EXPORTS, "run_TRESmap.csv")
         check("TRES: map + steady state written", os.path.exists(tres)
               and os.path.exists(os.path.join(EXPORTS, "run_steadystate.csv")))
@@ -335,19 +340,19 @@ if root is not None:
         y, _ = pins.sample_decay(app.model, 550.0, 10.0)
         check("pins: values", np.allclose(arr[:, hdr.index("550 nm (BW 10)")], y, rtol=1e-7))
         check("pins: staged", "pinned_decays" in app.opju_stage.entries)
-        # EADS: nothing yet
+        # EADS: Global analysis > Export results writes the CSV and stages it
         n = len(boxes)
-        app.export_eads_csv()
-        check("EADS without a fit says so", len(boxes) == n + 1 and boxes[-1][1] == "No global analysis")
         app.open_global_analysis(); pump(0.5)
         g = app._global_win
         g.run_fit()
         check("global fit finishes", wait(lambda: not g._running) and g._last is not None, g.var_status.get())
-        g._on_close(); pump(0.1)
-        del boxes[n:]
-        app.export_eads_csv(); pump(0.05)
-        check("EADS after the window closed", os.path.exists(os.path.join(EXPORTS, "run_EADS.csv"))
+        g.export_results(); pump(0.05)
+        check("Export results: EADS + DADS written and staged",
+              os.path.exists(os.path.join(EXPORTS, "run_EADS.csv"))
               and {"EADS", "DADS"} <= set(app.opju_stage.entries), boxes[n:])
+        g._on_close(); pump(0.1)
+        check("staged EADS stay after the window closed", {"EADS", "DADS"} <= set(app.opju_stage.entries))
+        del boxes[n:]
         hdr, arr = opju_builder.read_csv(os.path.join(EXPORTS, "run_EADS.csv"))
         check("EADS columns", hdr[0] == "wavelength_nm" and all(h.startswith("EADS_") for h in hdr[1:]), hdr)
 
@@ -405,8 +410,8 @@ if root is not None:
         del boxes[n:]
         check("the project exists", os.path.exists(os.path.join(TMP, "dialog.opju")))
         app.load(OTHER); pump(0.2)
-        check("a new file clears the staging, the pins and the EADS",
-              not app.opju_stage.entries and app.pins == [] and app._ga_export is None)
+        check("a new file clears the staging and the pins",
+              not app.opju_stage.entries and app.pins == [])
 
     top.destroy()
     root.destroy()

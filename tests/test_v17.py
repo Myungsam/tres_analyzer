@@ -408,10 +408,10 @@ if section("UI-1"):
         roles = {style(w) for w in walk(d[name].win) if isinstance(w, ttk.Button)}
         check(f"{name}: all buttons grey", roles == {""}, str(roles))
     # 1.8: the CSV exports are blue, Export OPJU... orange (the .opju tickbox is gone)
-    exports = [app.btn_export_tres, app.btn_export_pins, app.btn_export_eads,
+    exports = [app.btn_export_tres, app.btn_export_pins,
                d["Kinetics"].btn_export, d["Global"].btn_export]
     check("CSV exports blue, Export OPJU... orange",
-          [style(b) for b in exports] == ["Export.TButton"] * 5 and style(app.btn_export_opju) == "Opju.TButton"
+          [style(b) for b in exports] == ["Export.TButton"] * 4 and style(app.btn_export_opju) == "Opju.TButton"
           and style(button_of(top, "Save map image...")) == "Export.TButton",
           str([style(b) for b in exports]))
     app._close_dialogs()

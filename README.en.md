@@ -170,11 +170,11 @@ As in the Kinetics window, the left column holds the **Fit setup** group, the **
 
 The example fits with three components: RMS 36.94, τ 37.42, 315.72 and 5890 ps.
 
-**Export results** in the **Export** group writes the EADS and DADS as CSV. **Export EADS CSV** in the main window does the same, also after the window was closed.
+**Export results** in the **Export** group writes the EADS and DADS as CSV. Those CSVs are also staged for the Origin project, so **Export OPJU...** in the main window adds them to the `.opju`, also after the window was closed.
 
 ### 7. Export
 
-The export buttons are at the right of the top row. **Export TRES CSV**, **Export pins CSV** and **Export EADS CSV** (blue) each write CSV files and stage them for the Origin project; **Export OPJU...** (orange) builds a new `.opju` from what is staged. They replace **Export data...** and its CSV / .opju ticks of 1.7.
+The export buttons are at the right of the top row. **Export TRES CSV**, **Export pins CSV** (blue) and the analysis windows' **Export results** each write CSV files and stage them for the Origin project; **Export OPJU...** (orange) builds a new `.opju` from what is staged. They replace **Export data...** and its CSV / .opju ticks of 1.7.
 
 **Pin: pinned decays.** In the row under the figure, **λ:** is the centre wavelength of the decay and **Band width:** the width (nm) it is averaged over. A click on the map puts its wavelength into λ:; the map position is approximate, so correct it in the box. The curves exist only on the spectrograph's grid (e.g. even wavelengths 2 nm apart after the −50 nm offset), so what is averaged is the curves inside λ ± width/2: 10 nm at 550 nm takes the 5 curves 546–554 nm (545 and 555 nm are not measured), at 425 nm the 6 curves 420–430 nm. The orange text beside the boxes says which; the map shades that band and marks each pin with a triangle on its top edge. A band too narrow to hold a curve takes the nearest one; masked curves are left out. **Pin** adds the decay to the Decay panel with its label (`550 nm (BW 10)`); **All of pin removed** clears them. While a solvent is loaded (Crop window) its decay over the same band (scaled, background subtracted, grey) is always shown and exported and is not removed.
 
@@ -182,10 +182,10 @@ The export buttons are at the right of the top row. **Export TRES CSV**, **Expor
 |---|---|---|---|
 | Export TRES CSV | `name_TRESmap.csv`, `name_steadystate.csv` | the whole map (delay in the first column, wavelength in the first row) and `wavelength_nm, counts_sum, counts_norm` | TRES_map (contour graph), Steady_state |
 | Export pins CSV | `name_pinned_decays.csv` | `time_ps`, the solvent (when loaded), one column per pin (`550 nm (BW 10)`), the IRF; the header lists each column's band and number of curves | Decays |
-| Export EADS CSV, Global analysis Export results | `name_EADS.csv`, `name_DADS.csv` | wavelength, then one spectrum per component (τ in the column name) | EADS, DADS |
+| Global analysis Export results | `name_EADS.csv`, `name_DADS.csv` | wavelength, then one spectrum per component (τ in the column name) | EADS, DADS |
 | Kinetics Export results | `name_kinetics.csv` | `delay_ps, data, fit, residual` | Kinetics_fit (only when staged) |
 
-The default folder is `Data\exports` in the program folder (`Documents\TCSPC_analysis\Data\exports` for the executable). Every CSV starts with `#` header lines: the source file and the settings. **Save map image...** saves the map as it is on screen (zoom included) as PNG, PDF or SVG.
+The save dialogs open in the folder of the file opened with **Open file**. Every CSV starts with `#` header lines: the source file and the settings. **Save map image...** saves the map as it is on screen (zoom included) as PNG, PDF or SVG.
 
 **Export OPJU...** works as in TA_Analyzer: the **opju dataset info** window lists what is staged per sheet; **Save** asks for a file name, starts the installed Origin hidden and writes a new project with the sheets in `Book1` and a graph for each sheet that holds data. **Cancel** closes the window and keeps the staging. Opening another `.phu` clears it. This needs **OriginLab Origin (2018 or later)** and the `comtypes` package, and Origin must not be running. Graph templates (`.otpu`) saved in Origin as `TRES_map.otpu`, `TRES_steady_state.otpu`, `TRES_decays.otpu`, `TRES_EADS.otpu`, `TRES_DADS.otpu`, `TRES_kinetics_fit.otpu` in `tcspc_analysis\origin_templates\` are used when present; otherwise Origin's own contour / line templates.
 

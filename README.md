@@ -192,11 +192,11 @@ Kinetics 창처럼 왼쪽 칸에 **Fit setup** 묶음, **Export** 묶음, 결과
 
 예에서는 성분 3개로 피팅했습니다. RMS는 36.94, τ는 37.42, 315.72, 5890 ps입니다.
 
-**Export** 묶음의 **Export results**는 EADS와 DADS를 CSV로 내보냅니다. 본 화면의 **Export EADS CSV**도 같은 일을 하며, 창을 닫은 뒤에도 마지막 결과를 내보냅니다.
+**Export** 묶음의 **Export results**는 EADS와 DADS를 CSV로 내보냅니다. 이때 쓴 CSV는 Origin 프로젝트용으로도 임시 저장되므로, 창을 닫은 뒤 본 화면의 **Export OPJU...**로 `.opju`에 넣을 수 있습니다.
 
 ### 7. 내보내기
 
-맨 위 줄 오른쪽에 내보내기 버튼이 있습니다. **Export TRES CSV**, **Export pins CSV**, **Export EADS CSV**(파란색)는 각각 CSV를 쓰고, 그 CSV를 Origin 프로젝트용으로 임시 저장합니다. **Export OPJU...**(주황색)는 임시 저장한 데이터로 새 `.opju`를 만듭니다. 1.7까지의 **Export data...**와 CSV, .opju 체크는 이 버튼들로 바뀌었습니다.
+맨 위 줄 오른쪽에 내보내기 버튼이 있습니다. **Export TRES CSV**, **Export pins CSV**(파란색)와 분석 창의 **Export results**는 각각 CSV를 쓰고, 그 CSV를 Origin 프로젝트용으로 임시 저장합니다. **Export OPJU...**(주황색)는 임시 저장한 데이터로 새 `.opju`를 만듭니다. 1.7까지의 **Export data...**와 CSV, .opju 체크는 이 버튼들로 바뀌었습니다.
 
 **Pin: 고정한 감쇠.** 그림 아래 줄에서 **λ:**는 감쇠를 잡을 중심 파장, **Band width:**는 평균할 폭(nm)입니다. 측정 곡선은 분광기의 파장 격자(예: offset −50 nm를 적용한 2 nm 간격의 짝수 파장)에만 있으므로, 실제로 평균하는 곡선은 λ ± 폭/2 안에 있는 격자의 곡선입니다. 그래서 10 nm로 550 nm를 잡으면 546–554 nm의 곡선 5개(545, 555 nm는 측정되지 않음), 425 nm를 잡으면 420–430 nm의 곡선 6개를 평균합니다. 칸 옆의 주황색 글이 실제로 쓰는 범위와 곡선 수를 알려 주고, 지도에는 그 범위가 옅은 띠로, 고정한 파장은 위쪽 가장자리의 삼각형으로 나옵니다. 안에 곡선이 없을 만큼 좁으면 가장 가까운 곡선 하나를 쓰고, Mask로 가린 곡선은 빼고 평균합니다. Crop 창에서 solvent를 불러와 있으면, 같은 밴드의 solvent 감쇠(배율을 곱하고 배경을 뺀 값, 회색)가 늘 함께 나오며 **All of pin removed**로 지워지지 않습니다. 고정한 감쇠는 BIN이나 배경을 바꾸면 따라 바뀌고, OFFSET을 바꾸면 같은 곡선에 남도록 함께 옮겨지며, 다른 파일을 열면 지워집니다.
 
@@ -204,10 +204,10 @@ Kinetics 창처럼 왼쪽 칸에 **Fit setup** 묶음, **Export** 묶음, 결과
 |---|---|---|---|
 | Export TRES CSV | `이름_TRESmap.csv`, `이름_steadystate.csv` | 첫 열이 시간(ps), 첫 줄이 파장(nm)인 지도(화면 확대와 상관없이 전체 범위). steady-state는 `wavelength_nm, counts_sum, counts_norm` | TRES_map(contour 그래프), Steady_state |
 | Export pins CSV | `이름_pinned_decays.csv` | `time_ps`, solvent(있으면), 고정한 감쇠마다 한 열(열 이름 `550 nm (BW 10)`), IRF. 머리말에 열마다 실제 평균한 범위와 곡선 수 | Decays |
-| Export EADS CSV, Global analysis의 Export results | `이름_EADS.csv`, `이름_DADS.csv` | 첫 열이 파장, 그다음 열이 성분별 스펙트럼(열 이름에 τ) | EADS, DADS |
+| Global analysis의 Export results | `이름_EADS.csv`, `이름_DADS.csv` | 첫 열이 파장, 그다음 열이 성분별 스펙트럼(열 이름에 τ) | EADS, DADS |
 | Kinetics의 Export results | `이름_kinetics.csv` | `delay_ps, data, fit, residual` | Kinetics_fit(있을 때만) |
 
-이름을 정하는 창에 적은 이름(예: `sample_ex405nm`)에 뒤붙이를 붙여 파일이 만들어집니다. 기본 폴더는 소스에서 실행하면 프로그램 폴더의 `Data\exports`, 실행 파일이면 `문서\TCSPC_analysis\Data\exports`입니다. 모든 CSV는 `#`으로 시작하는 머리말 줄에 원본 파일의 전체 경로와 설정(bin, 배경 구간, offset, crop, mask, solvent와 배율)을 적습니다. 머리말을 건너뛰고 읽으려면 예를 들어 `pandas.read_csv(경로, comment="#")`를 쓰세요. <b>Save map image...</b>는 지금 화면에 보이는(확대한 상태 그대로의) 지도를 PNG, PDF 또는 SVG로 저장합니다.
+이름을 정하는 창에 적은 이름(예: `sample_ex405nm`)에 뒤붙이를 붙여 파일이 만들어집니다. 저장 창은 **Open file**로 연 데이터 파일의 폴더에서 열립니다. 모든 CSV는 `#`으로 시작하는 머리말 줄에 원본 파일의 전체 경로와 설정(bin, 배경 구간, offset, crop, mask, solvent와 배율)을 적습니다. 머리말을 건너뛰고 읽으려면 예를 들어 `pandas.read_csv(경로, comment="#")`를 쓰세요. <b>Save map image...</b>는 지금 화면에 보이는(확대한 상태 그대로의) 지도를 PNG, PDF 또는 SVG로 저장합니다.
 
 **Export OPJU...** 는 TA_Analyzer와 같은 방식입니다. **opju dataset info** 창이 열리고, 표에 시트마다 임시 저장된 CSV(Saved)와 아직 없는 것(그 데이터를 내보내는 버튼)이 나옵니다. **Save**를 누르고 저장할 이름을 정하면 설치된 Origin을 보이지 않게 띄워 새 프로젝트를 만듭니다. `Book1`에 시트 다섯 개(TRES_map, Steady_state, Decays, EADS, DADS, Kinetics fit을 내보냈으면 Kinetics_fit도)가 생기고, 데이터가 있는 시트마다 그래프가 만들어집니다. 데이터가 없는 시트는 비어 있습니다. 진행 상황은 창 아래에 나오고, 끝나면 창이 닫힙니다. **Cancel**은 임시 저장을 그대로 두고 창만 닫습니다. 임시 저장은 같은 항목을 다시 내보내면 마지막 것으로 바뀌고, 다른 `.phu`를 열면 비워집니다.
 

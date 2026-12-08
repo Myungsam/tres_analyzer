@@ -9,7 +9,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 이 문서는 프로그램의 구성 요소와 그 사이의 데이터 흐름을 설명한다. 모든 다이어그램 아래에는 같은 내용을 표로 다시 적었다.
 
-- 대상: `tcspc_analysis/` 패키지 (파일 31개, 9,911줄)
+- 대상: `tcspc_analysis/` 패키지 (파일 31개, 9,896줄)
 - 실행: 프로젝트 폴더에서 `python -m tcspc_analysis [file.phu]`, 또는 같은 일을 하는 스크립트 `run_tcspc_analysis.py`
 - GUI: Tkinter(ttk) + matplotlib(TkAgg 백엔드)
 
@@ -42,12 +42,12 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `dialogs/crop.py` | 629 | Crop 창 (범위 선택, solvent 차감 미리보기, Apply). 위 세 모듈의 클래스를 물려받음 | `CropDialog` |
 | `dialogs/mask.py` | 172 | Mask 창 | `MaskDialog` |
 | `dialogs/kinetics.py` | 411 | Kinetics 창 | `KineticsDialog` |
-| `dialogs/global_analysis.py` | 536 | Global analysis 창 | `GlobalAnalysisDialog` |
+| `dialogs/global_analysis.py` | 533 | Global analysis 창 | `GlobalAnalysisDialog` |
 | `dialogs/scatter.py` | 596 | Scatter 창: 밴드 찾기·불러오기, 산란 피팅, 지도에서 빼기, 용매 데이터베이스 저장·삭제 | `ScatterDialog`, `BandTable` |
 | `viewer_figure.py` | 835 | TRES 탭의 일부: 그림(지도, decay, spectrum, steady state, 컬러바)을 그리는 일과 마우스 조작(커서, 고정, 확대 사각형) | `_MapFigure` |
-| `viewer_export.py` | 473 | TRES 탭의 일부: 지도 그림, TRES·pin·EADS CSV(각각 `.opju`용으로 임시 저장), 피팅 창의 내보내기가 거치는 경로, opju dataset info 창 열기 | `_Export`, `CSV_NUMBER` |
-| `viewer_pins.py` | 202 | TRES 탭의 일부: 그림 아래의 Pin 줄(Pin, All of pin removed, λ·밴드 폭 칸)과 Decay 패널의 고정한 decay·용매 decay, 지도 위의 밴드 표시 | `_Pins` |
-| `viewer.py` | 639 | TRES 탭: 설정 줄, 파일 열기, 설정 적용, 팝업 창 관리. 위 세 모듈의 클래스를 물려받음 | `TRESViewer` |
+| `viewer_export.py` | 464 | TRES 탭의 일부: 지도 그림, TRES·pin CSV(각각 `.opju`용으로 임시 저장), 저장 창의 시작 폴더(`_save_dir`), 피팅 창의 내보내기가 거치는 경로, opju dataset info 창 열기 | `_Export`, `CSV_NUMBER` |
+| `viewer_pins.py` | 200 | TRES 탭의 일부: 그림 아래의 Pin 줄(Pin, All of pin removed, λ·밴드 폭 칸)과 Decay 패널의 고정한 decay·용매 decay, 지도 위의 밴드 표시 | `_Pins` |
+| `viewer.py` | 638 | TRES 탭: 설정 줄, 파일 열기, 설정 적용, 팝업 창 관리. 위 세 모듈의 클래스를 물려받음 | `TRESViewer` |
 | `freezelog.py` | 216 | 멈춤 기록 | `FreezeLog` |
 | `app.py` | 84 | 창과 탭을 만들고 이벤트 루프 시작 | `main` |
 
@@ -437,17 +437,15 @@ flowchart TD
 
 ### 4.6 내보내기
 
-모든 내보내기는 `TRESViewer`를 거친다. 분석 창은 자기 표를 쓰는 함수만 만들어 `export_analysis`에 넘긴다. CSV를 쓰는 내보내기는 모두 그 CSV의 사본을 `OpjuStaging`에 임시 저장하고(`stage`, 같은 항목은 마지막 것만), **Export OPJU...**가 여는 opju dataset info 창(`OpjuDatasetDialog`)이 그 사본으로 `.opju`를 새로 만든다. TA_Analyzer_rev5의 `ta_opju_export.py` / `ta_opju_builder.py`와 같은 과정이다. 다른 `.phu`를 열면 임시 저장은 비워진다.
+모든 내보내기는 `TRESViewer`를 거친다. 분석 창은 자기 표를 쓰는 함수만 만들어 `export_analysis`에 넘긴다. CSV를 쓰는 내보내기는 모두 그 CSV의 사본을 `OpjuStaging`에 임시 저장하고(`stage`, 같은 항목은 마지막 것만), **Export OPJU...**가 여는 opju dataset info 창(`OpjuDatasetDialog`)이 그 사본으로 `.opju`를 새로 만든다. TA_Analyzer_rev5의 `ta_opju_export.py` / `ta_opju_builder.py`와 같은 과정이다. 다른 `.phu`를 열면 임시 저장은 비워진다. CSV와 `.opju` 저장 창은 Open file로 연 파일의 폴더에서 시작한다(`_save_dir`; 그 폴더가 없으면 `_default_data_dir`).
 
 ```mermaid
 flowchart LR
     B1["Save map image"] --> S1["save_map_image"]
     B2["Export TRES CSV"] --> S2["export_tres_csv"]
     B5["Export pins CSV"] --> S5["export_pins_csv"]
-    B6["Export EADS CSV"] --> S6["export_eads_csv"]
     B3["Kinetics: Export results"] --> S3["export_analysis"]
     B4["Global: Export results"] --> S3
-    S6 --> S3
     S1 --> W1["_write_map_image"]
     S2 --> W2["_write_map_csv"]
     S2 --> W3["_write_steady_state_csv"]
@@ -467,9 +465,8 @@ flowchart LR
 | Save map image | `save_map_image` | PNG/PDF/SVG 한 장 (현재 확대 영역, `_export_region`) | — |
 | Export TRES CSV | `export_tres_csv` | `{이름}_TRESmap.csv`, `{이름}_steadystate.csv` (전체 레코드, `_map_arrays_full`, `_steady_arrays`) | `TRES_map` → TRES_map, `steady_state` → Steady_state |
 | Export pins CSV | `export_pins_csv` | `{이름}_pinned_decays.csv`: 시간, 용매(불러와 있으면, 상자의 밴드), 고정한 decay, IRF (`decay_table`) | `pinned_decays` → Decays |
-| Export EADS CSV | `export_eads_csv` → `export_analysis` | `{이름}_EADS.csv`, `{이름}_DADS.csv` (마지막 Global analysis 결과. 창을 닫은 뒤에도 `_ga_export`에 남음) | `EADS` → EADS, `DADS` → DADS |
 | Kinetics의 Export results | `KineticsDialog.export_results` → `export_analysis` | `{이름}_kinetics.csv` | `kinetics_fit` → Kinetics_fit (있을 때만 만드는 시트) |
-| Global analysis의 Export results | `GlobalAnalysisDialog.export_results` → `export_analysis` | Export EADS CSV와 같음 | 같음 |
+| Global analysis의 Export results | `GlobalAnalysisDialog.export_results` → `export_analysis` | `{이름}_EADS.csv`, `{이름}_DADS.csv` (본 화면에는 EADS 버튼이 없음) | `EADS` → EADS, `DADS` → DADS |
 | Export OPJU... | `open_opju_window` → `OpjuDatasetDialog.save` → `build` | 새 `.opju`: Book1에 시트 다섯 개(+ Kinetics_fit), 데이터가 있는 시트마다 그래프 | — |
 
 `build`는 실행 중인 Origin이 있으면 시작하지 않는다(`running_origin`). Origin을 COM으로 새로 띄워 새 프로젝트에 시트를 만들고(`PutWorksheet`, NaN은 Origin의 결측값으로), 열 이름·단위·주석을 붙이고, 다시 읽어 CSV와 같은지 확인한 뒤 그래프를 만든다. 그래프 모양은 `origin_templates/`의 `.otpu` 템플릿(`TRES_map`, `TRES_decays` 등)이 있으면 그것을, 없으면 Origin 기본 템플릿(지도는 contour, 나머지는 line)을 쓴다. 처리 조건 한 줄(`_export_note`)이 이미지와 CSV 머리말에 함께 기록된다. solvent 차감이 켜져 있으면 이 줄에 solvent 파일 이름, 비율, 잘린 bin의 비율이 들어가고, 피팅 결과 CSV(`_kinetics`, `_DADS`, `_EADS`)의 머리말에도 같은 줄이 추가된다.

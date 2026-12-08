@@ -38,8 +38,8 @@ def _name_fonts():
 
 class _Export:
     """Everything the TRES tab writes: the map picture, the CSVs of the map,
-    the pinned decays and the EADS (each staged for the Origin project), the
-    path the fit windows' exports take, and the window that writes the .opju.
+    the pinned decays (each staged for the Origin project), the path the fit
+    windows' exports take (the EADS too), and the window that writes the .opju.
     Part of TRESViewer (viewer.py).
     """
 
@@ -212,6 +212,14 @@ class _Export:
         build (see user_dir)."""
         return os.path.join(user_dir(), "Data", "exports")
 
+    def _save_dir(self):
+        """Where the save dialogs open: the folder of the file opened with
+        Open file, else _default_data_dir()."""
+        m = getattr(self, "model", None)
+        path = (m.phu or {}).get("path", "") if m is not None else ""
+        folder = os.path.dirname(os.path.abspath(path)) if path else ""
+        return folder if folder and os.path.isdir(folder) else self._default_data_dir()
+
     def _map_arrays_full(self):
         """The whole map as (wavelengths, times, Z[time, wavelength]); no zoom.
 
@@ -236,7 +244,7 @@ class _Export:
         """Ask for a base name; -> (folder, stem) or None. A name picked that
         already ends in one of the ``suffixes`` (a file written before) loses
         it, so every file of the export shares the stem."""
-        folder = self._default_data_dir()
+        folder = self._save_dir()
         try:
             os.makedirs(folder, exist_ok=True)
         except Exception:
@@ -359,26 +367,9 @@ class _Export:
             np.savetxt(fh, np.column_stack([times] + [c["values"] for c in cols]),
                        delimiter=",", fmt=CSV_NUMBER)
 
-    def export_eads_csv(self):
-        """The EADS (and the DADS) of the last Global-analysis fit:
-        {stem}_EADS.csv and {stem}_DADS.csv, staged for the .opju."""
-        if self._no_file():
-            return
-        win = getattr(self, "_global_win", None)
-        if win is not None and win.alive and getattr(win, "_last", None) is not None:
-            win.export_results()
-            return
-        if self._ga_export is None:
-            messagebox.showinfo(
-                "No global analysis",
-                "Run a fit in Global analysis... first: its EADS are what this exports.",
-                parent=self.win)
-            return
-        base, parts = self._ga_export
-        self.export_analysis(base, parts)
-
     def export_analysis(self, default_base, parts, owner=None):
-        """CSV export for an analysis window (and Export EADS CSV).
+        """CSV export for an analysis window (Global analysis > Export results
+        writes the EADS and DADS this way, staged for the .opju).
 
         `parts` is a list of dicts, one per table:
             {"suffix": str,          # names the file: {stem}_{suffix}.csv

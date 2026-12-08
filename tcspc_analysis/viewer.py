@@ -102,12 +102,11 @@ class TRESViewer(_MapFigure, _Export, _Pins):
         for attr, text, cmd, role in (
                 ("btn_export_tres", "Export TRES CSV", self.export_tres_csv, "Export"),
                 ("btn_export_pins", "Export pins CSV", self.export_pins_csv, "Export"),
-                ("btn_export_eads", "Export EADS CSV", self.export_eads_csv, "Export"),
                 ("btn_export_opju", "Export OPJU...", self.open_opju_window, "Opju")):
             setattr(self, attr, button(bar, text, cmd, role=role))
             getattr(self, attr).pack(side="left", padx=(0, p(4)))
-        # staged CSVs; the last Global-analysis result (kept when its window closes)
-        self.opju_stage, self._opju_win, self._ga_export = OpjuStaging(), None, None
+        # CSVs staged for the .opju (the EADS come from Global analysis > Export results)
+        self.opju_stage, self._opju_win = OpjuStaging(), None
 
     def _open(self, attr, make):
         """Open the window kept in ``attr`` - or raise it when it is open."""

@@ -325,9 +325,6 @@ class GlobalAnalysisDialog(_FitDialog):
         res["_eads"] = eads
         res["_eads_note"] = note
         res["_tau_sorted"] = tau_sorted
-        # the main window's "Export EADS CSV" writes this result, also after
-        # this window is closed
-        self.app._ga_export = self._export_parts(res)
         self._report_global(res)
         self._finish_run(f"Fit done - RMS = {res['info']['rms']:.4g} "
                          f"({res['info']['iters']} iterations)"

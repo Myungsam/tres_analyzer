@@ -29,8 +29,8 @@ SLOTS = [
     ("TRES_map", "TRES_map", "Export TRES CSV"),
     ("steady_state", "Steady_state", "Export TRES CSV"),
     ("pinned_decays", "Decays", "Export pins CSV"),
-    ("EADS", "EADS", "Export EADS CSV (or Global analysis > Export results)"),
-    ("DADS", "DADS", "Export EADS CSV (or Global analysis > Export results)"),
+    ("EADS", "EADS", "Global analysis > Export results"),
+    ("DADS", "DADS", "Global analysis > Export results"),
 ]
 SLOT_KEYS = [s[0] for s in SLOTS]
 # sheets that exist only when staged: not counted in "n / n"
@@ -191,7 +191,7 @@ class OpjuDatasetDialog:
                                    "Save your work, close every Origin window and try again.",
                                    parent=self.win)
             return
-        folder = self.app._default_data_dir()
+        folder = self.app._save_dir()
         try:
             os.makedirs(folder, exist_ok=True)
         except OSError:
