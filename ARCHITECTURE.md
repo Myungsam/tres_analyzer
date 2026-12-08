@@ -51,7 +51,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `viewer_export.py` | 466 | TRES 탭의 일부: 지도 그림, TRES·pin CSV(각각 `.opju`용으로 임시 저장), 저장 창의 시작 폴더(`_save_dir`), 피팅 창의 내보내기가 거치는 경로, opju dataset info 창 열기 | `_Export`, `CSV_NUMBER` |
 | `viewer_pins.py` | 200 | TRES 탭의 일부: 그림 아래의 Pin 줄(Pin, All of pin removed, λ·밴드 폭 칸)과 Decay 패널의 고정한 decay·용매 decay, 지도 위의 밴드 표시 | `_Pins` |
 | `fft.py` | 102 | 지도의 시간축 FFT(창 함수, 평균 빼기, 0 채우기 선택. FFT 보기는 그대로의 진폭 `raw_amplitude`) | `time_fft`, `raw_amplitude`, `frequency_index` |
-| `viewer_fft.py` | 564 | TRES 탭의 일부: FFT 보기(지도 오른쪽의 FFT 지도와 한 주파수의 단면). Scatter index를 켜면 `scatter_index`의 대역, 산란 지수, 밴드 종류와 Raman shift를 겹침. 축을 wavelength로 바꾸면 파장축 FFT의 sharp 성분 지도와 한 지연 시간의 스펙트럼, 그 \|F(k)\| | `_FFTPanel` |
+| `viewer_fft.py` | 564 | TRES 탭의 일부: FFT 보기(지도 오른쪽의 FFT 지도와 한 주파수의 단면). Scatter index를 켜면 `scatter_index`의 대역, 산란 지수, 밴드 종류와 Raman shift를 겹침. 축을 wavelength로 바꾸면 파장축 FFT의 sharp 성분 지도와 한 지연 시간의 스펙트럼과 그 k 스펙트럼 | `_FFTPanel` |
 | `viewer.py` | 625 | TRES 탭: 설정 줄, 파일 열기, 설정 적용, 팝업 창 관리. 위 네 모듈의 클래스를 물려받음 | `TRESViewer` |
 | `freezelog.py` | 216 | 멈춤 기록 | `FreezeLog` |
 | `app.py` | 84 | 창과 탭을 만들고 이벤트 루프 시작 | `main` |
@@ -540,7 +540,7 @@ flowchart TD
 
 FFT 보기(`viewer_fft.py`)의 Scatter index는 같은 원본 count(`E_counts`)의 IRF 봉우리 −3 ns ~ +10 ns(`INDEX_BEFORE_PS`, `INDEX_AFTER_PS`)에서 `scatter_index`를 구해 모델 상태마다 한 번 보관하고(`fft_scatter_index`), `spectrum_bands`로 찾은 밴드의 종류와 Raman shift를 FFT 지도에 적는다. cm-1 axis는 단면이 지도와 파장 축을 함께 쓰므로 축을 바꾸지 않고 단면 아래쪽 안에 shift 눈금을 그린다.
 
-FFT 보기의 축 선택(`FFT_AXES`)을 `wavelength`로 바꾸면 같은 원본 count를 파장축으로 나눈다(`split_sharp`, k_c = `K_CUT`). 위 그림은 sharp 성분 지도(가로 파장, 세로 지연 시간, TRES map과 같은 축, 빨강·파랑 대칭 색, log면 0 근처만 선형인 symlog), 아래 그림은 한 지연 시간의 스펙트럼(회색)과 그 sharp 성분, 안쪽의 작은 그림은 그 스펙트럼의 \|F(k)\|(k_c 위를 칠함)다. 지연 시간은 지도 위 마우스를 따라가고 클릭하면 고정된다. 처음에는 sharp 성분이 가장 큰 지연 시간을 보인다. 차단은 1 − exp(−2(k/k_c)²)로, 그 보완이 스펙트럼의 Gaussian 흐림(σ = 1/(π k_c), 6.4 nm)이라 센 선 옆에 오목한 자리만 남고 스펙트럼 전체에 물결이 생기지 않는다.
+FFT 보기의 축 선택(`FFT_AXES`)을 `wavelength`로 바꾸면 같은 원본 count를 파장축으로 나눈다(`split_sharp`, k_c = `K_CUT`). 위 그림은 sharp 성분 지도(가로 파장, 세로 지연 시간, TRES map과 같은 축, 빨강·파랑 대칭 색, log면 0 근처만 선형인 symlog), 아래 그림은 한 지연 시간의 스펙트럼(회색)과 그 sharp 성분, 안쪽의 작은 그림은 그 스펙트럼의 FFT 진폭 |F(k)|(k_c 위를 칠함)다. 지연 시간은 지도 위 마우스를 따라가고 클릭하면 고정된다. 처음에는 sharp 성분이 가장 큰 지연 시간을 보인다. 차단은 1 − exp(−2(k/k_c)²)로, 그 보완이 스펙트럼의 Gaussian 흐림(σ = 1/(π k_c), 6.4 nm)이라 센 선 옆에 오목한 자리만 남고 스펙트럼 전체에 물결이 생기지 않는다.
 
 #### 파장축 FFT
 
