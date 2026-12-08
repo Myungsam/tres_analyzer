@@ -9,7 +9,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 이 문서는 프로그램의 구성 요소와 그 사이의 데이터 흐름을 설명한다. 모든 다이어그램 아래에는 같은 내용을 표로 다시 적었다.
 
-- 대상: `tcspc_analysis/` 패키지 (파일 35개, 11,320줄)
+- 대상: `tcspc_analysis/` 패키지 (파일 36개, 11,852줄)
 - 실행: 프로젝트 폴더에서 `python -m tcspc_analysis [file.phu]`, 또는 같은 일을 하는 스크립트 `run_tcspc_analysis.py`
 - GUI: Tkinter(ttk) + matplotlib(TkAgg 백엔드)
 
@@ -26,7 +26,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `phu.py` | 171 | `.phu` 리더: PQHISTO 태그 헤더와 히스토그램 블록 파싱 | `read_phu` |
 | `util.py` | 102 | 헬퍼: 파장 → RGB 변환, 피크/FWHM 계산 | `wavelength_to_rgb`, `fwhm_of`, `short_name` |
 | `fitting.py` | 851 | 피팅 커널: IRF 컨볼루션 지수 모델, 단일 곡선 피팅, 전역 피팅, EADS 변환 | `exp_irf_conv`, `stretched_irf_conv`, `build_ga_basis`, `fit_single_trace`, `fit_global_analysis`, `compute_eads_from_dads` |
-| `scatter.py` | 912 | 용매 산란(Rayleigh, Raman) 모델: Gaussian 선 모양 × 측정 IRF(또는 Gaussian) 시간 모양의 밴드, 시료 발광과 함께 맞추는 전역 피팅, 밴드 지도, 밴드 종류(Rayleigh, Raman, instrument) 판정, 용매 데이터베이스(JSON) | `fit_scatter`, `detect_bands`, `spectrum_bands`, `scatter_map`, `band_line`, `band_profile`, `removal_quality`, `band_kind`, `known_raman_lines`, `excitation_check`, `IRFProfile`, `irf_profile_of`, `SolventDB`, `entry_from_fit`, `bands_from_entry` |
+| `scatter.py` | 914 | 용매 산란(Rayleigh, Raman) 모델: Gaussian 선 모양 × 측정 IRF(또는 Gaussian) 시간 모양의 밴드, 시료 발광과 함께 맞추는 전역 피팅, 밴드 지도, 밴드 종류(Rayleigh, Raman, instrument) 판정, 용매 데이터베이스(JSON) | `fit_scatter`, `detect_bands`, `spectrum_bands`, `scatter_map`, `band_line`, `band_profile`, `removal_quality`, `band_kind`, `known_raman_lines`, `excitation_check`, `IRFProfile`, `irf_profile_of`, `SolventDB`, `entry_from_fit`, `bands_from_entry` |
 | `scatter_fft.py` | 192 | 시간축 FFT로 본 산란 지수: 파장마다 펄스 모양으로 들어온 count를 발광 수명 모델 없이 구하고, 그 스펙트럼에서 밴드를 찾음 | `scatter_index`, `detect_bands_fft` |
 | `map_style.py` | 42 | 지도를 그리는 방식: Display 묶음의 컬러맵·스타일 목록(TA_Analyzer_rev5처럼 Heatmap / Filled contour와 Levels), 창과 저장 이미지가 함께 쓰는 그리기 | `CMAPS`, `STYLES`, `DEFAULT_LEVELS`, `contour_levels`, `draw_map` |
 | `pins.py` | 115 | 고정한 decay: 중심 파장 ± 밴드 폭/2 안에 있는 측정 곡선의 평균, 같은 밴드의 용매 decay, 내보낼 표 | `band_indices`, `band_label`, `sample_decay`, `solvent_decay`, `solvent_matrix`, `decay_table`, `pin_name` |
@@ -51,7 +51,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `viewer_export.py` | 466 | TRES 탭의 일부: 지도 그림, TRES·pin CSV(각각 `.opju`용으로 임시 저장), 저장 창의 시작 폴더(`_save_dir`), 피팅 창의 내보내기가 거치는 경로, opju dataset info 창 열기 | `_Export`, `CSV_NUMBER` |
 | `viewer_pins.py` | 200 | TRES 탭의 일부: 그림 아래의 Pin 줄(Pin, All of pin removed, λ·밴드 폭 칸)과 Decay 패널의 고정한 decay·용매 decay, 지도 위의 밴드 표시 | `_Pins` |
 | `fft.py` | 102 | 지도의 시간축 FFT(창 함수, 평균 빼기, 0 채우기 선택. FFT 보기는 그대로의 진폭 `raw_amplitude`) | `time_fft`, `raw_amplitude`, `frequency_index` |
-| `viewer_fft.py` | 391 | TRES 탭의 일부: FFT 보기(지도 오른쪽의 FFT 지도와 한 주파수의 단면). Scatter index를 켜면 `scatter_index`의 대역, 산란 지수, 밴드 종류와 Raman shift를 겹침 | `_FFTPanel` |
+| `viewer_fft.py` | 564 | TRES 탭의 일부: FFT 보기(지도 오른쪽의 FFT 지도와 한 주파수의 단면). Scatter index를 켜면 `scatter_index`의 대역, 산란 지수, 밴드 종류와 Raman shift를 겹침. 축을 wavelength로 바꾸면 파장축 FFT의 sharp 성분 지도와 한 지연 시간의 스펙트럼, 그 \|F(k)\| | `_FFTPanel` |
 | `viewer.py` | 625 | TRES 탭: 설정 줄, 파일 열기, 설정 적용, 팝업 창 관리. 위 네 모듈의 클래스를 물려받음 | `TRESViewer` |
 | `freezelog.py` | 216 | 멈춤 기록 | `FreezeLog` |
 | `app.py` | 84 | 창과 탭을 만들고 이벤트 루프 시작 | `main` |
@@ -80,7 +80,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `opju_export.py` | `opju_builder.py`, `theme.py`, `ui.py` |
 | `viewer_figure.py` | `map_style.py`, `util.py`, `theme.py`, `ui.py` |
 | `viewer_pins.py` | `pins.py`, `theme.py`, `ui.py` |
-| `viewer_fft.py` | `fft.py`, `fitting.py`, `scatter.py`, `scatter_fft.py`, `theme.py` |
+| `viewer_fft.py` | `fft.py`, `fitting.py`, `scatter.py`, `scatter_fft.py`, `scatter_lfft.py`, `theme.py` |
 | `viewer_export.py` | `paths.py`, `map_style.py`, `model.py`, `theme.py`, `pins.py`, `opju_export.py` |
 | `viewer.py` | `phu.py`, `util.py`, `model.py`, `theme.py`, `ui.py`, `opju_export.py`, `viewer_figure.py`, `viewer_export.py`, `viewer_pins.py`, `viewer_fft.py`, `dialogs/crop.py`, `dialogs/mask.py`, `dialogs/kinetics.py`, `dialogs/global_analysis.py`, `dialogs/scatter.py` |
 | `freezelog.py` | `version.py`, `paths.py` |
@@ -540,13 +540,15 @@ flowchart TD
 
 FFT 보기(`viewer_fft.py`)의 Scatter index는 같은 원본 count(`E_counts`)의 IRF 봉우리 −3 ns ~ +10 ns(`INDEX_BEFORE_PS`, `INDEX_AFTER_PS`)에서 `scatter_index`를 구해 모델 상태마다 한 번 보관하고(`fft_scatter_index`), `spectrum_bands`로 찾은 밴드의 종류와 Raman shift를 FFT 지도에 적는다. cm-1 axis는 단면이 지도와 파장 축을 함께 쓰므로 축을 바꾸지 않고 단면 아래쪽 안에 shift 눈금을 그린다.
 
+FFT 보기의 축 선택(`FFT_AXES`)을 `wavelength`로 바꾸면 같은 원본 count를 파장축으로 나눈다(`split_sharp`, k_c = `K_CUT`). 위 그림은 sharp 성분 지도(가로 파장, 세로 지연 시간, TRES map과 같은 축, 빨강·파랑 대칭 색, log면 0 근처만 선형인 symlog), 아래 그림은 한 지연 시간의 스펙트럼(회색)과 그 sharp 성분, 안쪽의 작은 그림은 그 스펙트럼의 \|F(k)\|(k_c 위를 칠함)다. 지연 시간은 지도 위 마우스를 따라가고 클릭하면 고정된다. 처음에는 sharp 성분이 가장 큰 지연 시간을 보인다. 차단은 1 − exp(−2(k/k_c)²)로, 그 보완이 스펙트럼의 Gaussian 흐림(σ = 1/(π k_c), 6.4 nm)이라 센 선 옆에 오목한 자리만 남고 스펙트럼 전체에 물결이 생기지 않는다.
+
 #### 파장축 FFT
 
 `scatter_lfft.py`는 한 지연 시간의 스펙트럼을 파장축으로 FFT한다(k, 1/nm). 시료 발광은 수십 nm 폭이라 k ≲ 1/폭(실측 FWHM 66 nm: k ≲ 0.05/nm)에만 있고, 폭 몇 nm의 산란선은 k ~ 1/폭까지 퍼진다(곡선 간격 2 nm면 k는 0.25/nm까지). 그래서 차단 k_c(`K_CUT`, 기본 0.05/nm) 위에는 산란선의 가장자리와 잡음만 남는다.
 
 | 항목 | 내용 |
 |---|---|
-| 나누기 | `split_sharp`: 스펙트럼마다 양 끝을 잇는 직선을 빼고(FFT가 스펙트럼을 주기로 보므로) k_c에서 나눔. 0.75 k_c–k_c 사이는 반 코사인으로 이어 울림을 막음. smooth + sharp = 원래 지도. 가려진 곡선은 이웃 곡선 사이 직선으로 채워 계산하고 결과에서는 NaN |
+| 나누기 | `split_sharp`: 스펙트럼마다 양 끝을 잇는 직선을 빼고(FFT가 스펙트럼을 주기로 보므로) 1 − exp(−2(k/k_c)²)로 나눔(k_c에서 86 % 통과. 그 보완은 σ = 1/(π k_c)의 Gaussian 흐림이라 센 선 옆에 물결이 생기지 않음). smooth + sharp = 원래 지도. 가려진 곡선은 이웃 곡선 사이 직선으로 채워 계산하고 결과에서는 NaN |
 | 시간 모양 | `band_time_shapes`: 지연 시간마다 k_c–최대 k에서 밴드 선 모양(`band_line`, 맞춘 중심)의 FFT를 스펙트럼의 FFT에 실수부·허수부 최소제곱으로 맞춤. 시간 모델 없이 밴드마다 bin별 count와 오차를 얻음. 게이트(t_ps − 3 FWHM부터 4 FWHM 또는 IRF가 봉우리의 1 %로 떨어지는 곳까지) 안에서 S/N, 맞춘 시간 모양(IRF 모양)과의 상관, FWHM 비, 봉우리 위치, t_ps + 2 FWHM 뒤 몫의 차(late)를 구함 |
 | 빼기 | `refit_with_shapes`: S/N이 `MIN_SNR`(100) 이상인 밴드만 잰 시간 모양(`time_dt`, `time_w`: 기록 시간 bin 경계와 bin별 몫)을 쓰고, 나머지는 맞춘 IRF 모양을 그대로 둠. 중심·폭·시간·수명은 고정하고 진폭과 발광 스펙트럼만 `fit_scatter`로 다시 구함. `band_profile`이 잰 모양을 누적합으로 새 격자에 옮기므로 BIN, Crop을 바꿔도 같은 count |
 | 실측(2026-12-09) | Rayleigh 시간 모양은 375·405 nm에서 IRF 모양과 상관 0.998–0.999, 잰 모양으로 빼도 전역 피팅과 1 %p 안. 485 nm에서는 상관 0.91–0.95로 모양이 일그러져 S/N이 30–35에 그쳐 쓰이지 않음(쓰면 11–15 %p 나빠짐). 약한 Raman·instrument 선은 k_c 위 성분이 적어 S/N 2–54로 시간 모양을 얻지 못함. 그래서 기본은 맞춘 시간 모양이고, 이것은 확인과, 산란이 IRF를 따르지 않을 때의 대안 |

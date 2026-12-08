@@ -19,29 +19,41 @@ found there with their kind (Rayleigh, Raman, instrument; scatter.band_kind)
 and Raman shift. "cm-1 axis" puts a Raman-shift scale (from the Rayleigh
 line, or the IRF curve's wavelength) inside the foot of the section and the
 shift in the read-out.
+
+"FFT axis: wavelength" transforms each spectrum along the wavelength axis
+instead (scatter_lfft): the FFT map becomes the sharp part of the map (k at
+or above K_CUT, 0.05 / nm - the scatter lines; a broad emission has no such
+k), wavelength across and delay up as on the TRES map; the section is the
+spectrum at one delay with its sharp part, and an inset its transform |F(k)|
+with the cut-off marked. The delay follows the mouse on that map; a click
+holds it.
 """
 import numpy as np
 import tkinter as tk
 
 import matplotlib
-from matplotlib.colors import LogNorm, Normalize
+from matplotlib.colors import LogNorm, Normalize, SymLogNorm
 from tkinter import ttk
 
 from .fft import frequency_index, raw_amplitude
 from .fitting import FitInputError
 from .scatter import irf_profile_of, raman_shift_cm1, spectrum_bands
 from .scatter_fft import scatter_index
+from .scatter_lfft import K_CUT, lambda_fft, split_sharp
 from .theme import BG, INK, INK_DIM, INK_FAINT, LINE, PIN, READOUT_BG, READOUT_FG
 
 
 INDEX_BEFORE_PS = 3000.0     # the scatter index looks at the IRF peak -3 ns ...
 INDEX_AFTER_PS = 10000.0     # ... to +10 ns, as the Scatter window's fit range does
+FFT_AXES = ("time", "wavelength")
 
 
 class _FFTPanel:
     fft_cursor = None        # (wi, fi) under the mouse / held on the FFT map
     fft_pinned = False
-    _fft = None              # (freqs_ghz, A) of the model last drawn
+    _fft = None              # (freqs_ghz, A) of the model last drawn (time axis)
+    _lfft = None             # dict (k, F, sharp) of the model last drawn (wavelength axis)
+    _ax_kin = None           # the inset with |F(k)| (wavelength axis)
     _fft_index = None        # (key, result) of the scatter index last worked out
     _fft_ref = None          # nm the Raman shift counts from, while the index or cm-1 axis is on
 
@@ -52,6 +64,11 @@ class _FFTPanel:
         self.var_fft = tk.BooleanVar(value=False)
         ttk.Checkbutton(f, text="FFT view", variable=self.var_fft,
                         command=self._on_fft_toggle).pack(side="left")
+        self.var_fft_axis = tk.StringVar(value=FFT_AXES[0])
+        cb = ttk.Combobox(f, textvariable=self.var_fft_axis, values=FFT_AXES, width=10,
+                          state="readonly")
+        cb.pack(side="left", padx=(p(4), 0))
+        cb.bind("<<ComboboxSelected>>", lambda e: self._on_fft_axis())
         self.var_fft_log = tk.BooleanVar(value=True)
         ttk.Checkbutton(f, text="FFT log", variable=self.var_fft_log,
                         command=self._on_fft_toggle).pack(side="left", padx=(p(6), 0))
@@ -64,6 +81,14 @@ class _FFTPanel:
 
     def fft_shown(self):
         return bool(getattr(self, "var_fft", None) and self.var_fft.get() and self.model)
+
+    def fft_axis(self):
+        return "wavelength" if self.var_fft_axis.get() == FFT_AXES[1] else "time"
+
+    def _on_fft_axis(self):
+        self.fft_cursor = None         # (wi, fi) and (wi, ti) are not the same thing
+        self.fft_pinned = False
+        self._on_fft_toggle()
 
     def _on_fft_toggle(self):
         if self.model:
@@ -209,10 +234,13 @@ class _FFTPanel:
     def _draw_fft(self):
         """Called by redraw() after the axes were laid out: draw the FFT view
         or hide it."""
+        if self._ax_kin is not None:
+            self._ax_kin.remove()
+            self._ax_kin = None
         if not self.fft_shown():
             for ax in self.fft_axes():
                 ax.set_visible(False)
-            self._fft = None
+            self._fft = self._lfft = None
             return
         m = self.model
         for ax in self.fft_axes():
@@ -222,6 +250,11 @@ class _FFTPanel:
             for s in ax.spines.values():
                 s.set_color(LINE)
             ax.tick_params(colors=INK_FAINT, labelsize=8, length=3)
+        if self.fft_axis() == "wavelength":
+            self._fft = None
+            self._draw_lfft()
+            return
+        self._lfft = None
 
         freqs, A = raw_amplitude(m.E_counts, m.dt_ps)
         self._fft = (freqs, A)
@@ -298,15 +331,149 @@ class _FFTPanel:
             self.fft_cursor = (None, min(1, n_f - 1))
             self.fft_pinned = False
 
+    # -- the wavelength axis ------------------------------------------------------
+    def _draw_lfft(self):
+        """The sharp part of each spectrum (k >= K_CUT) as a map, the
+        spectrum at one delay below it, |F(k)| in an inset."""
+        m = self.model
+        self._lfft = None
+        try:
+            k, F = lambda_fft(m.E_counts, m.wls)
+            _, sharp = split_sharp(m.E_counts, m.wls, K_CUT)
+        except FitInputError as exc_:
+            self.ax_fft.text(0.5, 0.5, "Wavelength FFT:\n" + str(exc_), transform=self.ax_fft.transAxes,
+                             ha="center", va="center", color=INK_FAINT, fontsize=9, wrap=True)
+            self.fft_cursor = None
+            return
+        self._lfft = {"k": k, "F": F, "sharp": sharp}
+        w_lo, w_hi = m.wl_edges
+        fin = np.abs(sharp[np.isfinite(sharp)])
+        top = max(float(fin.max()) if fin.size else 1.0, 1e-9)
+        log = self.var_fft_log.get()
+        # linear near 0: there the sharp part is counting noise (white in
+        # k, so most of it is above the cut-off)
+        lin = max(top * 1e-3, 3.0)
+        norm = (SymLogNorm(linthresh=lin, vmin=-top, vmax=top) if log
+                else Normalize(vmin=-top, vmax=top))
+        cmap = matplotlib.colormaps["RdBu_r"].copy()
+        cmap.set_bad(BG)
+        self.im_lfft = self.ax_fft.imshow(
+            np.ma.masked_invalid(m.on_grid(sharp).T), aspect="auto", origin="lower", cmap=cmap,
+            norm=norm, extent=[w_lo, w_hi, m.t_lo, m.t_hi], interpolation="nearest")
+        self.ax_fft.set_ylim(self.ax_map.get_ylim())
+        self.ax_fft.tick_params(labelbottom=False)
+        self.ax_fft.set_ylabel("Time (ps)", fontsize=9)
+        self.ax_fft.set_title(f"Sharp part of each spectrum   (raw counts, FFT along λ, k ≥ {K_CUT:g} / nm)",
+                              fontsize=9, loc="left", pad=4)
+        cb = self.fig.colorbar(self.im_lfft, cax=self.cax_fft)
+        cb.set_label("Sharp counts" + (" (symlog)" if log else ""), color=INK_FAINT, fontsize=8)
+        cb.ax.tick_params(colors=INK_FAINT, labelsize=7.5)
+        cb.outline.set_color(LINE)
+
+        # ---- the spectrum at one delay, and its transform ----
+        E = m.E_counts
+        hi = float(np.nanmax(E)) if np.isfinite(E).any() else 1.0
+        (self.ln_fsec2,) = self.ax_fsec.plot([], [], lw=1.0, color=INK_FAINT, animated=True)
+        (self.ln_fsec,) = self.ax_fsec.plot([], [], lw=1.3, color=PIN, animated=True)
+        self.txt_fsec = self.ax_fsec.text(
+            0.015, 0.955, "", transform=self.ax_fsec.transAxes, ha="left", va="top",
+            fontsize=8.5, color=INK_DIM, animated=True)
+        if log:
+            self.ax_fsec.set_yscale("symlog", linthresh=lin)
+        self.ax_fsec.set_ylim(-top * 1.1, max(hi, top) * (3.0 if log else 1.08))
+        self.ax_fsec.axhline(0, color=LINE, lw=0.8)
+        self.ax_fsec.set_xlabel("Wavelength (nm)", fontsize=9)
+        self.ax_fsec.set_ylabel("Counts", fontsize=9)
+        self.ax_fsec.set_title("Spectrum (grey) and its sharp part", fontsize=9, loc="left", pad=4)
+        self.ax_fsec.grid(alpha=0.12, lw=0.5, color=INK_FAINT)
+        ax = self._ax_kin = self.ax_fsec.inset_axes([0.64, 0.50, 0.345, 0.46])
+        ax.set_facecolor(BG)
+        for sp in ax.spines.values():
+            sp.set_color(LINE)
+        ax.tick_params(colors=INK_FAINT, labelsize=6.5, length=2)
+        pos = F[1:][F[1:] > 0]
+        ax.set_yscale("log")
+        if pos.size:
+            ax.set_ylim(max(float(pos.min()), float(pos.max()) * 1e-6), float(F.max()) * 2.0)
+        ax.set_xlim(0.0, float(k[-1]))
+        ax.axvspan(K_CUT, float(k[-1]), color=PIN, alpha=0.08, lw=0)
+        ax.axvline(K_CUT, color=PIN, lw=0.8, ls=":")
+        ax.set_xlabel("k (1/nm)", fontsize=7, color=INK_FAINT, labelpad=1)
+        ax.set_title("|FFT| along λ", fontsize=7, color=INK_DIM, pad=2)
+        (self.ln_kin,) = ax.plot([], [], lw=1.0, color=INK, animated=True)
+        self._draw_fft_cm_axis()
+
+        self.hl_fft = self.ax_fft.axhline(np.nan, color="k", lw=0.9, ls="--", alpha=0.6, animated=True)
+        self.vl_fft = self.ax_fft.axvline(np.nan, color="k", lw=0.9, ls="--", alpha=0.6, animated=True)
+        self.txt_fft = self.ax_fft.text(
+            0.985, 0.972, "", transform=self.ax_fft.transAxes, ha="right", va="top",
+            family="monospace", fontsize=8.5, color=READOUT_FG, animated=True,
+            bbox=dict(boxstyle="round,pad=0.45", fc=READOUT_BG, ec=LINE, alpha=0.88))
+        for a in (self.ax_fft, self.ax_fsec):
+            a.xaxis.label.set_color(INK_FAINT)
+            a.yaxis.label.set_color(INK_FAINT)
+            for t in (a.title, a._left_title, a._right_title):
+                t.set_color(INK_DIM)
+        # the delay shown: the one held, else the brightest spectrum's
+        if (self.fft_cursor is None or self.fft_cursor[1] >= m.n_t
+                or (self.fft_cursor[0] is not None and self.fft_cursor[0] >= m.n_w)):
+            tot = np.nansum(np.abs(sharp), axis=0)
+            self.fft_cursor = (None, int(np.argmax(tot)) if tot.size else 0)
+            self.fft_pinned = False
+
+    def _update_lfft_cursor(self):
+        m = self.model
+        got = self._lfft
+        wi, ti = self.fft_cursor
+        t = m.times[ti]
+        self.ln_fsec2.set_data(m.wls, m.E_counts[:, ti])
+        self.ln_fsec.set_data(m.wls, got["sharp"][:, ti])
+        self.ln_kin.set_data(got["k"][1:], got["F"][1:, ti])
+        self.hl_fft.set_ydata([t, t])
+        edge = PIN if self.fft_pinned else "k"
+        self.hl_fft.set_color(edge)
+        self.vl_fft.set_color(edge)
+        self.txt_fsec.set_text(f"t = {t:,.0f} ps" + ("   held" if self.fft_pinned else ""))
+        if wi is None:
+            self.vl_fft.set_xdata([np.nan, np.nan])
+            self.txt_fft.set_text("")
+        else:
+            wl = m.wls[wi]
+            self.vl_fft.set_xdata([wl, wl])
+            shift = (f"\nshift{float(raman_shift_cm1(self._fft_ref, wl)):>9,.0f} cm-1"
+                     if self._fft_ref else "")
+            self.txt_fft.set_text(
+                f"λ    {wl:>9,.0f} nm\n"
+                f"t    {t:>9,.0f} ps\n"
+                f"sharp{got['sharp'][wi, ti]:>9.4g}\n"
+                f"count{m.E_counts[wi, ti]:>9.4g}" + shift
+                + ("\nHELD - click to release" if self.fft_pinned else ""))
+            self.txt_fft.set_color(PIN if self.fft_pinned else READOUT_FG)
+        self.canvas.restore_region(self._bg["fft"])
+        for art in (self.hl_fft, self.vl_fft, self.txt_fft):
+            self.ax_fft.draw_artist(art)
+        self.canvas.blit(self.ax_fft.bbox)
+        self.canvas.restore_region(self._bg["fsec"])
+        for art in (self.ln_fsec2, self.ln_fsec, self.txt_fsec):
+            self.ax_fsec.draw_artist(art)
+        self._ax_kin.draw_artist(self.ln_kin)
+        self.canvas.blit(self.ax_fsec.bbox)
+
     def _fft_backgrounds(self):
         """Clean backgrounds for blitting (on_draw)."""
+        if self._lfft is not None:
+            return {"fft": self.canvas.copy_from_bbox(self.ax_fft.bbox),
+                    "fsec": self.canvas.copy_from_bbox(self.ax_fsec.bbox)}
         if self._fft is None or not len(self._fft[0]):
             return {}
         return {"fft": self.canvas.copy_from_bbox(self.ax_fft.bbox),
                 "fsec": self.canvas.copy_from_bbox(self.ax_fsec.bbox)}
 
     def update_fft_cursor(self):
-        """Blit the section at the frequency in self.fft_cursor."""
+        """Blit the section at the frequency (or delay) in self.fft_cursor."""
+        if self._lfft is not None and "fft" in self._bg and self.fft_cursor is not None:
+            self._update_lfft_cursor()
+            return
         if self._fft is None or "fft" not in self._bg or self.fft_cursor is None:
             return
         m = self.model
@@ -347,10 +514,15 @@ class _FFTPanel:
 
     # -- mouse ----------------------------------------------------------------
     def _fft_locate(self, event):
-        """(wi, fi) under the mouse on the FFT map, or None."""
-        if self._fft is None or event.xdata is None or event.ydata is None:
+        """(wi, fi) under the mouse on the FFT map - (wi, ti) on the sharp
+        map - or None."""
+        if event.xdata is None or event.ydata is None:
             return None
         m = self.model
+        if self._lfft is not None:
+            return m.locate(event.xdata, event.ydata)
+        if self._fft is None:
+            return None
         freqs = self._fft[0]
         lo, hi = m.wl_edges
         if not len(freqs) or not (lo <= event.xdata <= hi):
@@ -360,7 +532,7 @@ class _FFTPanel:
 
     def fft_motion(self, event):
         """True when the event was the FFT map's."""
-        if self._fft is None or event.inaxes is not self.ax_fft:
+        if (self._fft is None and self._lfft is None) or event.inaxes is not self.ax_fft:
             return False
         if not self.fft_pinned:
             hit = self._fft_locate(event)
@@ -371,7 +543,8 @@ class _FFTPanel:
 
     def fft_click(self, event):
         """A left click on the FFT map holds the frequency (or lets it go)."""
-        if self._fft is None or event.inaxes is not self.ax_fft or event.button != 1:
+        if ((self._fft is None and self._lfft is None) or event.inaxes is not self.ax_fft
+                or event.button != 1):
             return False
         hit = self._fft_locate(event)
         if self.fft_pinned:
@@ -385,7 +558,7 @@ class _FFTPanel:
         return True
 
     def fft_leave(self, event):
-        if (self._fft is not None and event.inaxes is self.ax_fft
+        if ((self._fft is not None or self._lfft is not None) and event.inaxes is self.ax_fft
                 and not self.fft_pinned and self.fft_cursor is not None):
             self.fft_cursor = (None, self.fft_cursor[1])    # the section stays
             self.update_fft_cursor()

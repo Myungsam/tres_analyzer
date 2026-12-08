@@ -16,6 +16,7 @@
 - `.opju`: TA_Analyzer_rev5와 같은 방식으로, 내보낸 CSV를 임시 저장했다가 opju dataset info 창의 Save로 Origin(COM, `comtypes`)이 새 프로젝트를 만듦. Book1의 시트 이름이 `이름_TRESmap` 같은 형식에서 TRES_map, Steady_state, Decays, EADS, DADS(, Kinetics_fit)로 바뀌고, 시트마다 그래프가 생김. 있는 `.opju`에 더하는 기능은 없어짐. originpro / pywin32 대신 comtypes가 필요.
 - Display 묶음에 **FFT view**(와 **FFT log**): 켜면 TRES map 오른쪽에 시간축 FFT map(가로 파장, 세로 주파수 GHz, 색은 진폭), 그 아래에 한 주파수의 진폭 단면(파장별)이 나옴. FFT map 위에서 마우스를 움직이면 단면의 주파수가 따라가고, 클릭하면 그 주파수에 고정(다시 클릭하면 풀림). 입력은 화면 map과 같은 곡선·시간 범위·Bin의 측정 counts 그대로(용매·산란·배경 빼기 전), 각 곡선 전체를 평균 빼기·창 함수·zero-padding 없이 FFT(`tcspc_analysis/fft.py`). 진폭은 한쪽 스펙트럼 기준(사인 진폭 a → 봉우리 a, 0 주파수 = 평균). 색 범위는 0 주파수를 뺀 나머지에 맞춤. 컬러맵은 TRES map과 같음.
 - FFT view에 **Scatter index**와 **cm-1 axis**: 켜면 FFT map에 산란 지수가 쓰는 주파수 대역(점선)과 찾은 밴드의 종류(Rayleigh, Raman, instr.)·Raman shift, 단면에 산란 지수(단면 크기에 맞춘 점선), 단면 아래쪽에 Raman shift 눈금과 읽기 칸의 shift. 산란 지수는 같은 원본 counts의 IRF 봉우리 −3 ns ~ +10 ns에서 구함. 두 번째 그리기에서 멈추던 FFT view 오류(커서 파장이 없을 때)를 고침.
+- FFT view에 축 선택(time / wavelength): wavelength면 스펙트럼마다 파장축으로 FFT해 넓은 발광(k < 0.05/nm)을 덜어 낸 sharp 성분 지도(가로 파장, 세로 지연 시간), 그 아래에 한 지연 시간의 스펙트럼과 sharp 성분, 안쪽에 |F(k)|. 마우스가 지연 시간을 고르고 클릭하면 고정.
 
 ## 1.7에서 달라진 것
 

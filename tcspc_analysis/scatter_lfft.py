@@ -9,7 +9,7 @@ allows k up to 0.25 / nm) what is left of a spectrum is the scatter, its
 lines' edges, and noise. So, delay by delay and without any model of time:
 
 * ``split_sharp`` cuts every spectrum of the map into a smooth part
-  (k < k_c) and a sharp part (k >= k_c, the scatter seen alone);
+  (k below k_c) and a sharp part (k above, the scatter seen alone);
 * ``band_time_shapes`` fits the bands' line shapes (band_line) to the sharp
   part of each spectrum: each band's counts delay by delay, its time shape.
   Scattered light has to follow the pulse; that shape is compared with the
@@ -93,16 +93,16 @@ def lambda_fft(D, wls):
 
 
 def _high_pass(k, k_cut):
-    """0 below 0.75 k_cut, 1 from k_cut on, a half cosine between: a hard
-    edge would ring along the spectrum."""
-    lo = 0.75 * k_cut
-    h = np.clip((k - lo) / max(k_cut - lo, 1e-12), 0.0, 1.0)
-    return 0.5 - 0.5 * np.cos(np.pi * h)
+    """1 - exp(-2 (k / k_cut)^2): 86 % passed at k_cut. Its complement is
+    a Gaussian blur of the spectrum (sigma 1 / (pi k_cut), 6.4 nm at 0.05 /
+    nm), so a strong line leaves only a dip either side of it, no ripple
+    along the spectrum as a sharp edge in k would."""
+    return 1.0 - np.exp(-2.0 * (np.asarray(k, float) / k_cut) ** 2)
 
 
 def split_sharp(D, wls, k_cut=K_CUT):
-    """(smooth, sharp): each spectrum of ``D`` cut at ``k_cut`` (1/nm). The
-    two add up to D; masked rows stay NaN in both."""
+    """(smooth, sharp): each spectrum of ``D`` cut at ``k_cut`` (1/nm,
+    _high_pass). The two add up to D; masked rows stay NaN in both."""
     Df, bad = _filled(D)
     k = k_axis(wls)
     if not 0 < k_cut < k[-1]:

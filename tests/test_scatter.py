@@ -591,7 +591,33 @@ if section("SC-7"):
                   [b["kind"] for b in got.get("bands", [])] == ["rayleigh", "raman"], got.get("error", got.get("bands")))
             check("FFT view: the shift counts from the Rayleigh line", app._fft_ref is not None
                   and abs(app._fft_ref - (EXC + 0.4 + app.model.wl_offset)) < 1.5, app._fft_ref)
-            app.var_fft_idx.set(False); app.var_fft_cm.set(False); app.var_fft.set(False)
+            app.var_fft_idx.set(False); app.var_fft_cm.set(False)
+            if hasattr(app, "var_fft_axis"):     # the wavelength FFT (PR 4 on)
+                from tcspc_analysis.viewer_fft import FFT_AXES
+                app.var_fft_axis.set(FFT_AXES[1])
+                app._on_fft_axis()
+                pump(0.5)
+                lf_ = app._lfft
+                ok = lf_ is not None and app.fft_cursor is not None
+                if ok:
+                    ti = app.fft_cursor[1]
+                    ir = int(np.argmin(np.abs(app.model.wls - (EXC + 0.4 + app.model.wl_offset))))
+                    iem = int(np.argmin(np.abs(app.model.wls - (600 + app.model.wl_offset))))
+                    ok = (abs(lf_["sharp"][ir, ti]) > 10 * abs(lf_["sharp"][iem, ti])
+                          and abs(app.model.times[ti] - (app.model.irf_peak_ps - app.model.t0)) < 100)
+                check("FFT view, wavelength axis: the sharp map holds the Rayleigh line at the pulse",
+                      ok, app.fft_cursor)
+                ev = type("E", (), {"inaxes": app.ax_fft, "xdata": 500.0 + app.model.wl_offset,
+                                    "ydata": float(app.model.times[5]), "button": 1})()
+                app.fft_click(ev)
+                pump(0.1)
+                check("a click on the sharp map holds that delay", app.fft_pinned and app.fft_cursor[1] == 5,
+                      app.fft_cursor)
+                app.var_fft_axis.set(FFT_AXES[0])
+                app._on_fft_axis()
+                pump(0.3)
+                check("back on the time axis", app._fft is not None and app._lfft is None)
+            app.var_fft.set(False)
             app._on_fft_toggle()
             pump(0.2)
         check("the export note says so", "scatter removed" in app._export_note())
