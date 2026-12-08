@@ -18,6 +18,7 @@ PIN-5  the .opju build against a stand-in Origin: sheets, values, column labels,
 PIN-6  the "opju dataset info" window: lists what is staged, Save builds on a worker thread and closes
 """
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -173,8 +174,21 @@ class FakeOrigin:
     def NewProject(self):
         self.scripts.append("<new project>")
 
+    contour_graph = "Graph3"            # what the style project's search finds
+
+    def Load(self, path):
+        self.scripts.append(f"<load {path}>")
+        return os.path.isfile(path)
+
     def Execute(self, script):
         self.scripts.append(script)
+        if script.startswith("int tres_pid"):
+            self.LTStr["tres_src$"] = self.contour_graph
+        if script.startswith("template_saveas"):
+            name = re.search(r'template:="([^"]+)"', script).group(1)
+            folder = re.search(r'filepath:="([^"]+)"', script).group(1)
+            with open(os.path.join(folder, name + ".otpu"), "wb") as fh:
+                fh.write(b"fake otpu")
         return True
 
     def PutWorksheet(self, name, arr, r, c):
@@ -205,6 +219,10 @@ class FakeOrigin:
 
 def fake_origin_init(self):
     self.app = FakeOrigin()
+
+
+STYLE = {"path": None}
+opju_builder.style_project = lambda: STYLE["path"]
 
 
 opju_builder.Origin.__init__ = fake_origin_init
@@ -357,6 +375,33 @@ if root is not None:
         check("EADS columns", hdr[0] == "wavelength_nm" and all(h.startswith("EADS_") for h in hdr[1:]), hdr)
 
     if section("PIN-5"):
+        # the map takes the style of data_format.opju's contour graph
+        STYLE["path"] = os.path.join(TMP, "data_format.opju")
+        with open(STYLE["path"], "wb") as fh:
+            fh.write(b"fake")
+        snap, files = app.opju_stage.snapshot()
+        _, log = opju_builder.build(os.path.join(TMP, "styled.opju"), files)
+        org = FakeOrigin.instances[-1]
+        sv = [s for s in org.scripts if s.startswith("template_saveas")]
+        check("style: the contour graph is saved as a template", len(sv) == 1 and "pg:=[Graph3]" in sv[0], sv)
+        load_i = org.scripts.index(f"<load {STYLE['path']}>")
+        check("style: opened before the new project", load_i < org.scripts.index("<new project>"))
+        vm = [s for s in org.scripts if s.startswith("plotvm")]
+        check("style: the map is drawn from it", len(vm) == 1 and "TRES_map_style.otpu" in vm[0], vm)
+        i = org.scripts.index(vm[0])
+        check("style: ranges and colour levels fitted to the map",
+              org.scripts[i + 1:i + 3] == ["layer -a;", "layer.cmap.updateScale();"], org.scripts[i + 1:i + 3])
+        check("style: the other graphs keep their look",
+              all("TRES_map_style" not in s for s in org.scripts if s.startswith("plotxy")))
+        check("style: logged", any("map style" in ln and "Graph3" in ln for ln in log), log[:2])
+        FakeOrigin.contour_graph = ""
+        _, log = opju_builder.build(os.path.join(TMP, "nostyle.opju"), files)
+        org = FakeOrigin.instances[-1]
+        check("style: no contour graph -> built anyway, said so",
+              os.path.exists(os.path.join(TMP, "nostyle.opju")) and any("[!!] map style" in ln for ln in log)
+              and any("template:=contour" in s for s in org.scripts), log[:2])
+        FakeOrigin.contour_graph = "Graph3"
+        STYLE["path"] = None
         stage = app.opju_stage
         snap, files = stage.snapshot()
         out = os.path.join(TMP, "built.opju")

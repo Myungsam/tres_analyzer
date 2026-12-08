@@ -34,7 +34,7 @@ check("holders() lists where a name lives",
       and P.holders("fit_single_trace") == ["fitting", "dialogs.kinetics"]
       and P.holders("TRESViewer") == ["viewer", "app"]
       and P.holders("program_dir") == ["paths", "app"]       # D-28 (1.6): the window icon is found there
-      and P.holders("user_dir") == ["paths", "scatter", "viewer_export", "freezelog"], str(P.holders("user_dir")))
+      and P.holders("user_dir") == ["paths", "scatter", "opju_builder", "viewer_export", "freezelog"], str(P.holders("user_dir")))
 
 real = P.read_phu
 marker = object()

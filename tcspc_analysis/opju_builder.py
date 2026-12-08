@@ -8,7 +8,11 @@ opens it. Every staged CSV becomes a worksheet of the workbook "Book1"; a
 slot with no CSV becomes an empty sheet. Each sheet with data then gets its
 graph.
 
-Graph look: a graph template (``.otpu``) named after the graph in
+Graph look: the TRES map always takes the style of the contour graph in
+``Data\\data_format.opju`` (style_project): Origin opens that project first,
+saves its contour graph as a graph template, and the map is drawn from it
+(axes and colour scale then fitted to the TRES data). Otherwise - and for
+the other graphs - a graph template (``.otpu``) named after the graph in
 ``origin_templates/`` next to this file is used when there is one - make it
 in Origin (graph window: File > Save Template As) to get your own axes,
 colours and fonts. Without one, Origin's own templates are used ("contour"
@@ -28,6 +32,8 @@ import sys
 import tempfile
 
 import numpy as np
+
+from .paths import user_dir
 
 BOOK = "Book1"
 OUTPUT_NAME = "TRES_filled.opju"
@@ -56,6 +62,10 @@ AXIS_TITLES = {         # sheet -> (x title, y title)
     "DADS": ("Wavelength (nm)", "Amplitude"),
     "Kinetics_fit": ("Time (ps)", "Counts"),
 }
+# the project whose contour graph styles the TRES map (Data folder, local)
+STYLE_PROJECT_NAME = "data_format.opju"
+# plot type ids of a contour / heat map (LabTalk layer.plotN.pid)
+CONTOUR_PIDS = (226, 243, 105)
 TEMPLATE_DIR = os.path.join(
     getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "origin_templates")
 
@@ -187,6 +197,32 @@ class Origin:
             if units is not None:
                 c.Units = units
 
+    def contour_template(self, project, out_dir, name):
+        """Open ``project``, save its first contour graph as ``name``.otpu in
+        ``out_dir`` (a LabTalk-safe folder); -> (path, graph name). The
+        project is closed again by the next NewProject, unsaved."""
+        if not self.app.Load(os.path.abspath(project)):
+            raise RuntimeError(f"Origin could not open {project}")
+        self.app.LTStr["tres_src$"] = ""
+        ids = " || ".join(f"tres_pid=={i}" for i in CONTOUR_PIDS)
+        self.lt('int tres_pid; tres_src$=""; '
+                'doc -e P { if (tres_src$=="") { loop(tres_li,1,page.nlayers) { page.active=tres_li; '
+                'loop(tres_pi,1,layer.numplot) { tres_pid=layer.plot$(tres_pi).pid; '
+                f'if (tres_src$=="" && ({ids})) tres_src$=%H; }} }} }} }}')
+        graph = str(self.app.LTStr["tres_src$"] or "").strip()
+        if not graph:
+            raise RuntimeError(f"{os.path.basename(project)} has no contour graph")
+        self.lt(f'template_saveas pg:=[{graph}] template:="{name}" filepath:="{out_dir}" '
+                'emf:=0 bmp:=0;')
+        path = os.path.join(out_dir, name + ".otpu")
+        if not os.path.isfile(path):
+            raise RuntimeError(f"Origin did not save the template of {graph}")
+        try:
+            self.app.IsModified = False         # NewProject then closes it unasked
+        except Exception:
+            pass
+        return path, graph
+
     def graph_count(self):
         return self.app.GraphPages.Count
 
@@ -314,6 +350,19 @@ def prepare_templates(tdir=TEMPLATE_DIR):
         return {}
     if lt_safe_path(tdir):
         return {n: os.path.join(tdir, n + ".otpu") for n in have}
+    dst = safe_temp_dir()
+    if dst:
+        try:
+            for n in have:
+                shutil.copyfile(os.path.join(tdir, n + ".otpu"), os.path.join(dst, n + ".otpu"))
+            return {n: os.path.join(dst, n + ".otpu") for n in have}
+        except OSError:
+            pass
+    return {}           # Origin's own templates, then
+
+
+def safe_temp_dir():
+    """A folder LabTalk can name (no Hangul, OneDrive, ...), made; or None."""
     for base in (tempfile.gettempdir(), os.environ.get("PUBLIC"), os.environ.get("ProgramData")):
         if not base or not os.path.isdir(base):
             continue
@@ -322,12 +371,16 @@ def prepare_templates(tdir=TEMPLATE_DIR):
             continue
         try:
             os.makedirs(dst, exist_ok=True)
-            for n in have:
-                shutil.copyfile(os.path.join(tdir, n + ".otpu"), os.path.join(dst, n + ".otpu"))
-            return {n: os.path.join(dst, n + ".otpu") for n in have}
+            return dst
         except OSError:
             continue
-    return {}           # Origin's own templates, then
+    return None
+
+
+def style_project():
+    """Data\\data_format.opju (the program's Data folder), when it is there."""
+    path = os.path.join(user_dir(), "Data", STYLE_PROJECT_NAME)
+    return path if os.path.isfile(path) else None
 
 
 def graph_columns(sheet, ncols):
@@ -354,6 +407,14 @@ def make_graph(org, sheet, arr, templates):
         y1, y2 = graph_columns(sheet, ncols)
         org.lt(f"plotxy iy:={rng}(1,{y1}:{y2}) plot:={PLOT_TYPE[kind]} rescale:=1 ogl:={ogl};")
         note = f"{y2 - y1 + 1} curve(s)"
+    if tmpl and kind == "contour":
+        # a template keeps the ranges and colour levels of the data it was
+        # made with: fit both to the map
+        for cmd in ("layer -a;", "layer.cmap.updateScale();"):
+            try:
+                org.lt(cmd)
+            except RuntimeError:
+                pass
     if not tmpl:            # a template of one's own keeps its own axes and titles
         org.lt("layer -a;")
         x, y = AXIS_TITLES.get(sheet, (None, None))
@@ -391,6 +452,18 @@ def build(out_path, files, progress_cb=None):
     log, data = [], {}
     org = Origin()
     try:
+        style = style_project()
+        if style:
+            step(0, f"map style from {os.path.basename(style)}")
+            tdir = safe_temp_dir()
+            try:
+                if not tdir:
+                    raise RuntimeError("no folder Origin can save a template to")
+                tpath, graph = org.contour_template(style, tdir, "TRES_map_style")
+                templates = dict(templates, TRES_map=tpath)
+                log.append(f"[OK] map style    contour graph {graph} of {os.path.basename(style)}")
+            except Exception as exc:        # noqa: BLE001 - the map then uses the next look
+                log.append(f"[!!] map style    {os.path.basename(style)} not used: {exc}")
         step(0, "new project")
         org.new_book([s for s, _, _ in jobs])
         for i, (sheet, path, prep) in enumerate(jobs, start=1):

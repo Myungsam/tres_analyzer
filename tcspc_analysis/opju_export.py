@@ -262,7 +262,8 @@ class OpjuDatasetDialog:
                     self._finish()
                     _, out, log = item
                     self._append("\n".join(log))
-                    messagebox.showinfo("opju saved", f"Saved Origin project:\n{out}",
+                    notes = "".join("\n\n" + ln[4:].strip() for ln in log if ln.startswith("[!!]"))
+                    messagebox.showinfo("opju saved", f"Saved Origin project:\n{out}{notes}",
                                         parent=self.win)
                     self._close()
                     return

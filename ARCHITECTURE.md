@@ -9,7 +9,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 이 문서는 프로그램의 구성 요소와 그 사이의 데이터 흐름을 설명한다. 모든 다이어그램 아래에는 같은 내용을 표로 다시 적었다.
 
-- 대상: `tcspc_analysis/` 패키지 (파일 31개, 9,896줄)
+- 대상: `tcspc_analysis/` 패키지 (파일 31개, 9,970줄)
 - 실행: 프로젝트 폴더에서 `python -m tcspc_analysis [file.phu]`, 또는 같은 일을 하는 스크립트 `run_tcspc_analysis.py`
 - GUI: Tkinter(ttk) + matplotlib(TkAgg 백엔드)
 
@@ -28,13 +28,13 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `fitting.py` | 851 | 피팅 커널: IRF 컨볼루션 지수 모델, 단일 곡선 피팅, 전역 피팅, EADS 변환 | `exp_irf_conv`, `stretched_irf_conv`, `build_ga_basis`, `fit_single_trace`, `fit_global_analysis`, `compute_eads_from_dads` |
 | `scatter.py` | 624 | 용매 산란(Rayleigh, Raman) 모델: Gaussian 선 모양 × 측정 IRF(또는 Gaussian) 시간 모양의 밴드, 시료 발광과 함께 맞추는 전역 피팅, 밴드 지도, 용매 데이터베이스(JSON) | `fit_scatter`, `detect_bands`, `scatter_map`, `IRFProfile`, `irf_profile_of`, `SolventDB`, `entry_from_fit`, `bands_from_entry` |
 | `pins.py` | 115 | 고정한 decay: 중심 파장 ± 밴드 폭/2 안에 있는 측정 곡선의 평균, 같은 밴드의 용매 decay, 내보낼 표 | `band_indices`, `band_label`, `sample_decay`, `solvent_decay`, `solvent_matrix`, `decay_table`, `pin_name` |
-| `opju_builder.py` | 420 | Origin 프로젝트 만들기: 설치된 Origin을 COM(`comtypes`)으로 띄워 임시 저장한 CSV마다 Book1 시트와 그래프를 만들고 저장 (TA_Analyzer_rev5의 `ta_opju_builder.py` 방식) | `build`, `Origin`, `running_origin`, `load_comtypes`, `read_csv`, `make_graph`, `prepare_templates` |
+| `opju_builder.py` | 493 | Origin 프로젝트 만들기: 설치된 Origin을 COM(`comtypes`)으로 띄워 임시 저장한 CSV마다 Book1 시트와 그래프를 만들고 저장 (TA_Analyzer_rev5의 `ta_opju_builder.py` 방식) | `build`, `Origin`, `running_origin`, `load_comtypes`, `read_csv`, `make_graph`, `prepare_templates` |
 | `model.py` | 447 | 모델: TRES 데이터의 리비닝, 자르기, solvent 차감, 마스크, 산란 제거, 배경 제거. solvent 파일 호환성 검사, 지도의 파장 축 배치 | `TRESModel`, `solvent_mismatch`, `wavelength_grid`, `BG_WINDOW_PS` |
 | `theme.py` | 238 | 색상 상수(버튼 역할 색 포함), 이름 붙인 글꼴, ttk 테마와 역할별 버튼 스타일, 그림 축 꾸미기, 화면 배율 처리 | `apply_theme`, `shade_wl_masks`, `style_plot_ax`, `preview_norm_cmap`, `dpi_aware`, `ui_scale`, `px`, `scaled_geometry`, `ROLES`, `UI_FONT`, `FIXED_FONT` |
 | `ui.py` | 202 | 창들이 함께 쓰는 위젯 조각: 역할 색 버튼, 제목 있는 묶음, 화살표로 값을 바꾸는 숫자 칸, 그림 도구 막대 | `button`, `group`, `spin`, `NavToolbar`, `attach_toolbar` |
 | `flim.py` | 566 | FLIM PTU 처리(T3 레코드 읽기, 픽셀별 감쇠 큐브, 이미지 계산, GPU 감지)와 FLIM 탭 화면 | `load_ptu_records`, `process_records_cpu`, `process_records_gpu`, `compute_intensity`, `compute_lifetime_map`, `detect_gpu`, `start_gpu_detection`, `FLIMViewer` |
 | `dialogs/__init__.py` | 0 | (비어 있음) | — |
-| `opju_export.py` | 313 | `.opju` 내보내기의 임시 저장(CSV 내보내기마다 사본을 둠)과 opju dataset info 창(저장 / 취소, 워커 스레드에서 `build`) | `OpjuStaging`, `OpjuDatasetDialog`, `SLOTS`, `stage` |
+| `opju_export.py` | 314 | `.opju` 내보내기의 임시 저장(CSV 내보내기마다 사본을 둠)과 opju dataset info 창(저장 / 취소, 워커 스레드에서 `build`) | `OpjuStaging`, `OpjuDatasetDialog`, `SLOTS`, `stage` |
 | `dialogs/common.py` | 520 | 팝업 창의 공통 기반, 두 피팅 창의 공통 기반, 성분 표 위젯, 피팅 결과 CSV 쓰기 | `ComponentTable`, `_AnalysisDialog`, `_FitDialog`, `write_fit_csv` |
 | `dialogs/crop_view.py` | 158 | Crop 창의 일부: 지도의 확대·이동, 색 척도, 시간 척도 | `_CropView` |
 | `dialogs/crop_slice.py` | 85 | Crop 창의 일부: 마우스 위치의 시각별 스펙트럼(보관한 그림 위에 얹어 그림) | `_CropSlice` |
@@ -55,7 +55,8 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 | 모듈 | 가져다 쓰는 모듈 |
 |---|---|
-| `version.py`, `paths.py`, `phu.py`, `util.py`, `fitting.py`, `theme.py`, `pins.py`, `opju_builder.py` | (패키지의 다른 모듈을 쓰지 않음) |
+| `version.py`, `paths.py`, `phu.py`, `util.py`, `fitting.py`, `theme.py`, `pins.py` | (패키지의 다른 모듈을 쓰지 않음) |
+| `opju_builder.py` | `paths.py` |
 | `scatter.py` | `fitting.py`, `paths.py` |
 | `model.py` | `util.py`, `scatter.py` |
 | `ui.py` | `theme.py` |
@@ -469,7 +470,7 @@ flowchart LR
 | Global analysis의 Export results | `GlobalAnalysisDialog.export_results` → `export_analysis` | `{이름}_EADS.csv`, `{이름}_DADS.csv` (본 화면에는 EADS 버튼이 없음) | `EADS` → EADS, `DADS` → DADS |
 | Export OPJU... | `open_opju_window` → `OpjuDatasetDialog.save` → `build` | 새 `.opju`: Book1에 시트 다섯 개(+ Kinetics_fit), 데이터가 있는 시트마다 그래프 | — |
 
-`build`는 실행 중인 Origin이 있으면 시작하지 않는다(`running_origin`). Origin을 COM으로 새로 띄워 새 프로젝트에 시트를 만들고(`PutWorksheet`, NaN은 Origin의 결측값으로), 열 이름·단위·주석을 붙이고, 다시 읽어 CSV와 같은지 확인한 뒤 그래프를 만든다. 그래프 모양은 `origin_templates/`의 `.otpu` 템플릿(`TRES_map`, `TRES_decays` 등)이 있으면 그것을, 없으면 Origin 기본 템플릿(지도는 contour, 나머지는 line)을 쓴다. 처리 조건 한 줄(`_export_note`)이 이미지와 CSV 머리말에 함께 기록된다. solvent 차감이 켜져 있으면 이 줄에 solvent 파일 이름, 비율, 잘린 bin의 비율이 들어가고, 피팅 결과 CSV(`_kinetics`, `_DADS`, `_EADS`)의 머리말에도 같은 줄이 추가된다.
+`build`는 실행 중인 Origin이 있으면 시작하지 않는다(`running_origin`). Origin을 COM으로 새로 띄워 새 프로젝트에 시트를 만들고(`PutWorksheet`, NaN은 Origin의 결측값으로), 열 이름·단위·주석을 붙이고, 다시 읽어 CSV와 같은지 확인한 뒤 그래프를 만든다. TRES map 그래프는 `Data\data_format.opju`가 있으면 항상 그 파일의 contour 그래프 모양을 따른다(`style_project`, `Origin.contour_template`): 새 프로젝트를 만들기 전에 그 파일을 열어 첫 contour 그래프(plot id 226, 243, 105)를 `template_saveas`로 임시 `.otpu`로 저장하고, 지도를 그 템플릿으로 그린 뒤 축 범위와 색 단계를 TRES 데이터에 맞춘다(`layer -a`, `layer.cmap.updateScale()`). 실패하면 로그와 저장 완료 창에 이유를 적고 아래 순서로 넘어간다. 나머지 그래프 모양은 `origin_templates/`의 `.otpu` 템플릿(`TRES_map`, `TRES_decays` 등)이 있으면 그것을, 없으면 Origin 기본 템플릿(지도는 contour, 나머지는 line)을 쓴다. 처리 조건 한 줄(`_export_note`)이 이미지와 CSV 머리말에 함께 기록된다. solvent 차감이 켜져 있으면 이 줄에 solvent 파일 이름, 비율, 잘린 bin의 비율이 들어가고, 피팅 결과 CSV(`_kinetics`, `_DADS`, `_EADS`)의 머리말에도 같은 줄이 추가된다.
 
 ### 4.6.1 고정한 decay (Pin)
 
