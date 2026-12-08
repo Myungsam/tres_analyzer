@@ -16,6 +16,8 @@ SC-9  a line that is not a Gaussian: its measured shape goes into the database a
       removal figures; Poisson weighting
 SC-10 the FFT scatter index: the pulse-shaped part of each row without a lifetime model; bands found from it;
       Rayleigh / Raman / instrument labels, the listed solvent lines, the check across excitations
+SC-11 the wavelength FFT: the sharp part of each spectrum, the bands' time shapes without a time model,
+      a line that lasts is flagged, the removal with the measured shapes, a measured shape on another BIN
 SC-7  the window (needs Tk and a display): detect, fit, save, load, apply, switch off in the main window
 """
 import os
@@ -36,6 +38,7 @@ os.environ["TCSPC_SOLVENT_DB"] = os.path.join(TMP, "db.json")      # never the p
 
 from tcspc_analysis import scatter as sc            # noqa: E402
 from tcspc_analysis import scatter_fft as sf        # noqa: E402
+from tcspc_analysis import scatter_lfft as lf       # noqa: E402
 from tcspc_analysis.model import TRESModel          # noqa: E402
 from tcspc_analysis.phu import read_phu             # noqa: E402
 
@@ -442,6 +445,65 @@ if section("SC-10"):
           moved[0]["kind"] == "instrument" and abs(moved[0]["center_nm"] - 333.0) < 1e-6
           and abs(moved[2]["center_nm"] - sc.center_from_shift(405.0, 2990.0)) < 1e-6, moved)
 
+if section("SC-11"):
+    m, D, bands, res = solvent_fit()
+    i0, i1 = fit_window(m)
+    edges = m.t_edges_record()[i0:i1 + 1]
+    prof = sc.irf_profile_of(m)
+    s_ = TRESModel(read_phu(SAMP))
+    Ds = s_.E[:, i0:i1]
+    smooth, sharp = lf.split_sharp(Ds, s_.wls)
+    check("smooth + sharp is the map", np.allclose(smooth + sharp, Ds))
+    iem = int(np.argmin(np.abs(s_.wls - 600.0)))
+    ir = int(np.argmin(np.abs(s_.wls - EXC)))
+    tot = lambda A, i: float(np.abs(A[i]).sum())                     # noqa: E731
+    tp = int(np.argmax(Ds[ir]))
+    near = np.abs(s_.wls - EXC) <= 12.0
+    share = float(np.abs(sharp[near, tp]).sum() / np.abs(Ds[near, tp]).sum())
+    check("the broad emission stays out of the sharp part (< 2 %); at the pulse the Rayleigh line goes in"
+          " (> 30 % within 12 nm)", tot(sharp, iem) < 0.02 * tot(Ds, iem) and share > 0.3,
+          (tot(sharp, iem) / tot(Ds, iem), share))
+    sh = lf.band_time_shapes(D, m.wls, edges, res["bands"], m.irf_fwhm_ps, prof)
+    ray = [k for k, b in enumerate(res["bands"]) if b["kind"] == "rayleigh"][0]
+    r = sh["bands"][ray]
+    check("the Rayleigh line's time shape is the pulse's (corr > 0.99, width within 10 %, no late counts)",
+          r["corr"] > 0.99 and abs(r["width_ratio"] - 1) < 0.1 and abs(r["late"]) < 0.01 and r["snr"] > lf.MIN_SNR,
+          (r["corr"], r["width_ratio"], r["late"], r["snr"]))
+    again = lf.refit_with_shapes(D, m.wls, edges, res, sh, prof)
+    q0, q1 = res["quality"][ray]["removed"], again["quality"][ray]["removed"]
+    check("removed with the measured shape as well as with the fitted one (within 2 %p)",
+          again["lfft_used"][ray] and q1 > q0 - 0.02, (q0, q1, again["lfft_used"]))
+    # a narrow line that lasts 2 ns (an emission under the line, not scatter)
+    t = 0.5 * (edges[:-1] + edges[1:])
+    late = np.where(t > PEAK, np.exp(-(t - PEAK) / 2000.0), 0.0)
+    Dl = D + 1e6 * sc.band_spectrum(m.wls, EXC + 0.4, 7.0)[:, None] * (late / late.sum())[None, :]
+    rl = lf.band_time_shapes(Dl, m.wls, edges, res["bands"], m.irf_fwhm_ps, prof)["bands"][ray]
+    check("a line that lasts shows late counts (> 5 %)", rl["late"] > 0.05, rl["late"])
+    # a measured shape is counts in ps of the record: the same on another BIN
+    b = dict(again["bands"][ray])
+    fine = sc.band_profile(edges, b, prof)
+    coarse = sc.band_profile(edges[::4], b, prof)
+    check("a measured time shape on 4 x coarser bins: the same counts",
+          abs(fine.sum() - 1) < 1e-9 and np.allclose(coarse, fine[:coarse.size * 4].reshape(-1, 4).sum(1)),
+          (fine.sum(), coarse.sum()))
+    mm = TRESModel(read_phu(SOLV))
+    mm.set_scatter([dict(x, center_nm=x["center_nm"]) for x in again["bands"] if x["amp"] > 0], "irf")
+    mm.scatter_sub = True
+    mm.rebuild()
+    raw = np.nansum(np.abs(mm.E_raw))
+    check("TRESModel takes a measured shape out", np.nansum(np.abs(mm.E)) < 0.1 * raw,
+          np.nansum(np.abs(mm.E)) / raw)
+    before = np.nansum(mm.S_scatter)
+    mm.rebin = mm.rebin * 2
+    mm.rebuild()
+    check("... and the same counts on BIN 2", abs(np.nansum(mm.S_scatter) / before - 1) < 1e-6,
+          np.nansum(mm.S_scatter) / before)
+    check("uneven curve spacing, or a cut-off above the highest k: refused",
+          _raises(lambda: lf.split_sharp(D[[0, 1, 3, 4, 5, 6, 7, 8, 9]], m.wls[[0, 1, 3, 4, 5, 6, 7, 8, 9]]),
+                  sc.FitInputError)
+          and _raises(lambda: lf.split_sharp(D, m.wls, k_cut=1.0), sc.FitInputError))
+
+
 if section("SC-7"):
     try:
         import tkinter as tk
@@ -502,6 +564,15 @@ if section("SC-7"):
         pump(0.2)
         check("the spectrum on the Raman-shift axis", "Raman shift" in w.ax_spec.get_xlabel(), w.ax_spec.get_xlabel())
         w.var_axis.set(dlg_mod.AXES[0])
+        check("the report has the λ-FFT time shapes and their removal",
+              "λ-FFT time shapes" in report and "removal with the λ-FFT time shape" in report, report[-900:])
+        w.var_tshape.set(dlg_mod.TIME_SHAPES[1])
+        w._on_tshape()
+        pump(0.2)
+        check("λ-FFT time shape chosen: the plots show that result",
+              w._shown() is not w._last and any(b.get("time_w") for b in w._shown()["bands"]))
+        w.var_tshape.set(dlg_mod.TIME_SHAPES[0])
+        w._on_tshape()
         w._save_entry()
         db = sc.SolventDB()
         check("saved to the database", len(db.entries) == 1 and db.entries[0]["solvent"] == "TestSolvent")
@@ -529,9 +600,13 @@ if section("SC-7"):
         w.var_taus.set("1000")
         w.run_fit()
         check("sample fit finishes", wait(lambda: not w._running) and w._last is not None, w.var_status.get())
+        w.var_tshape.set(dlg_mod.TIME_SHAPES[1])
+        w._on_tshape()
         w._apply()
         pump(0.3)
-        check("removal on the sample", app.model.scatter_active)
+        check("removal on the sample (λ-FFT time shape)", app.model.scatter_active
+              and any(b.get("time_w") for b in app.model.scatter) and "λ-FFT" in w.var_applied.get(),
+              w.var_applied.get())
         w._on_close()
         top.destroy()
         root.destroy()

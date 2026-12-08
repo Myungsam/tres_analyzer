@@ -3,7 +3,10 @@ of the map, and keep them per solvent in the database. Bands are labelled
 Rayleigh, Raman or instrument (scatter.band_kind), checked against the
 listed lines of the solvent and against its database entries at other
 excitations (scatter.excitation_check); the FFT scatter index
-(scatter_fft.scatter_index) can find them and is drawn with the fit."""
+(scatter_fft.scatter_index) can find them and is drawn with the fit. Each fit
+also measures the bands' time shapes along the wavelength axis
+(scatter_lfft): reported against the IRF's, and offered as the time shape
+of the removal in place of the fitted one."""
 import queue
 import threading
 
@@ -18,10 +21,11 @@ from tkinter import messagebox, ttk
 
 from ..fitting import FitInputError
 from ..scatter import (DB_CENTER_TOL_NM, KINDS, MAX_BAND_FWHM_NM, WIDTH_TOL, ScatterStopped, SolventDB,
-                       band_kind, band_time, band_width_cm1, bands_from_entry, detect_bands, entry_from_fit,
+                       band_kind, band_line, band_time, band_width_cm1, bands_from_entry, detect_bands, entry_from_fit,
                        excitation_check, fit_scatter, irf_profile_of, known_raman_lines,
                        raman_shift_cm1)
 from ..scatter_fft import detect_bands_fft, scatter_index
+from ..scatter_lfft import K_CUT, MIN_SNR, band_time_shapes, refit_with_shapes
 from ..theme import ACCENT, BG, FIXED_FONT, INK, INK_DIM, INK_FAINT, LINE, PANEL, PIN, px
 from ..ui import attach_toolbar, button, group, spin
 from .common import _FitDialog, _style_analysis_ax, fmt_ps, in_range, ink_legend, read_number
@@ -32,6 +36,7 @@ LINES = ("Gaussian", "measured (from database)")
 WEIGHTS = ("none", "Poisson (1/sqrt(counts))")
 DETECT = ("prompt spectrum", "FFT scatter index")
 AXES = ("Wavelength (nm)", "Raman shift (cm-1)")
+TIME_SHAPES = ("fitted (IRF)", "λ-FFT measured")
 
 
 class BandTable(ttk.Frame):
@@ -230,6 +235,17 @@ class ScatterDialog(_FitDialog):
         self.btn_apply = button(fr, "Apply removal", self._apply, role="Analysis", state="disabled")
         self.btn_apply.pack(side="left")
         button(fr, "Clear", self._clear_removal).pack(side="left", padx=(6, 0))
+        fr = ttk.Frame(g); fr.pack(fill="x", pady=(4, 0))
+        ttk.Label(fr, text="Time shape:").pack(side="left")
+        self.var_tshape = tk.StringVar(value=TIME_SHAPES[0])
+        cb = ttk.Combobox(fr, textvariable=self.var_tshape, values=TIME_SHAPES, width=15,
+                          state="readonly")
+        cb.pack(side="left", padx=(4, 8))
+        cb.bind("<<ComboboxSelected>>", lambda e: self._on_tshape())
+        ttk.Label(fr, text="λ-FFT k ≥").pack(side="left")
+        self.var_klo = tk.StringVar(value=f"{K_CUT:g}")
+        spin(fr, self.var_klo, 0.01, lo=0, width=6).pack(side="left", padx=4)
+        ttk.Label(fr, text="/nm").pack(side="left")
         self.var_applied = tk.StringVar(value="")
         ttk.Label(g, textvariable=self.var_applied, style="Val.TLabel", foreground=PIN,
                   wraplength=px(self.win, 380), justify="left").pack(anchor="w", pady=(2, 0))
@@ -328,8 +344,9 @@ class ScatterDialog(_FitDialog):
             self.var_applied.set("No scatter removal on the map.")
             return
         bands = ", ".join(f'{b["center_nm"]:.1f}' for b in m.scatter_bands_shown())
+        how = " (λ-FFT time shape)" if any(b.get("time_w") for b in m.scatter) else ""
         self.var_applied.set(("Removed" if m.scatter_active else "Stored (off)")
-                             + f" from the map: bands at {bands} nm.")
+                             + f" from the map: bands at {bands} nm{how}.")
 
     def model_changed(self):
         self._follow_t0_scatter()
@@ -443,6 +460,7 @@ class ScatterDialog(_FitDialog):
             wtol = read_number(self.var_wtol, "The width tolerance") / 100.0
             tshift = read_number(self.var_tshift, "How far the time position may move")
             taumin = read_number(self.var_taumin, "The shortest τ")
+            k_lo = read_number(self.var_klo, "The λ-FFT cut-off")
             text = self.var_taus.get().replace(";", ",").strip()
             taus = [float(x) for x in text.split(",") if x.strip()] if text else []
             if any(not (t > 0) for t in taus):
@@ -479,6 +497,7 @@ class ScatterDialog(_FitDialog):
                       max_fwhm_nm=maxfw, width_tol=wtol, t_shift_ps=tshift,
                       excitation_nm=exc, tau_min_ps=taumin, profile=profile,
                       weighting="poisson" if self.var_weight.get() == WEIGHTS[1] else None)
+        params["_k_lo"] = k_lo
         record = {"_rev": m.rev, "_t0": m.t0, "_wls": m.wls.copy(), "_wl_offset": m.wl_offset,
                   "_times": m.times[i0:i1].copy(), "_D": D,
                   "_shape": "irf" if profile is not None else "gaussian",
@@ -491,6 +510,8 @@ class ScatterDialog(_FitDialog):
 
     def _worker(self, D, wls, edges, peak, fw, bands, params, record, job):
         try:
+            params = dict(params)
+            k_lo = params.pop("_k_lo")
             res = fit_scatter(D, wls, edges, peak, fw, bands, stop=self._stop, **params)
             res.update(record)
             try:            # drawn and reported with the fit; a fit without it is still a fit
@@ -504,11 +525,45 @@ class ScatterDialog(_FitDialog):
             except FitInputError as exc_:
                 res["_index"] = None
                 res["_index_note"] = str(exc_)
+            res["_lfft"] = self._lfft(D, wls, edges, res, params["profile"], k_lo, record)
             self._q.put(("done", (res, job)))
         except ScatterStopped:
             self._q.put(("stopped", job))
         except Exception as exc:               # noqa: BLE001 - surfaced to UI
             self._q.put(("error", exc))
+
+    def _lfft(self, D, wls, edges, res, profile, k_lo, record):
+        """The bands' time shapes along the wavelength axis, and the fit done
+        again with them (scatter_lfft): {"shapes", "res"} or {"note"}."""
+        try:
+            shapes = band_time_shapes(D, wls, edges, res["bands"], res["irf_fwhm_ps"], profile,
+                                      k_lo=k_lo)
+        except FitInputError as exc_:
+            return {"shapes": None, "res": None, "note": str(exc_)}
+        try:
+            again = refit_with_shapes(D, wls, edges, res, shapes, profile, stop=self._stop)
+            again.update(record)
+            again["_index"] = res.get("_index")
+            again["_lfft"] = None
+            return {"shapes": shapes, "res": again, "note": ""}
+        except FitInputError as exc_:
+            return {"shapes": shapes, "res": None, "note": str(exc_)}
+
+    def _shown(self):
+        """The result the plots show and Apply takes: the fit, or the fit
+        with the λ-FFT time shapes when those are chosen and were had."""
+        res = self._last
+        if res is None or self.var_tshape.get() != TIME_SHAPES[1]:
+            return res
+        return (res.get("_lfft") or {}).get("res") or res
+
+    def _on_tshape(self):
+        res = self._last
+        if res is None:
+            return
+        if self.var_tshape.get() == TIME_SHAPES[1] and self._shown() is res:
+            self.var_status.set("No λ-FFT time shape for this fit - see the report.")
+        self._draw(self._shown())
 
     def _handle(self, kind, payload):
         if kind == "done":
@@ -523,7 +578,7 @@ class ScatterDialog(_FitDialog):
                                 if res["warnings"] else ""))
             self.btn_apply.configure(state="normal")
             self.btn_save.configure(state="normal")
-            self._draw(res)
+            self._draw(self._shown())
         elif kind == "stopped":
             self._finish_run("Stopped by user.")
         elif kind == "error":
@@ -556,10 +611,44 @@ class ScatterDialog(_FitDialog):
         lines.append(f"line shape: {'measured' if any(b.get('line_y') for b in res['bands']) else 'Gaussian'}"
                      f"; weighting: {res['weighting']}")
         lines += self._classification(res)
+        lines += self._lfft_report(res)
         for w in res["warnings"]:
             lines.append("! " + w)
         self.txt.delete("1.0", "end")
         self.txt.insert("1.0", "\n".join(lines))
+
+    def _lfft_report(self, res):
+        """The bands' time shapes seen along the wavelength axis, against
+        the fitted (IRF) profile, and the removal done with them."""
+        got = res.get("_lfft") or {}
+        sh = got.get("shapes")
+        if sh is None:
+            return ["λ-FFT time shapes: " + got.get("note", "not worked out")]
+        lines = [f"λ-FFT time shapes (k {sh['k_lo']:.3g}-{sh['k_hi']:.3g} /nm, {sh['n_k']} points)"
+                 " against the fitted profile:",
+                 f"{'#':>2} {'kind':8} {'S/N':>6} {'corr':>6} {'w/IRF':>6} {'peak ps':>8} {'late':>6}"]
+        for i, (b, s) in enumerate(zip(res["bands"], sh["bands"])):
+            if s["w"] is None or s["snr"] < 10:
+                lines.append(f"{i + 1:>2} {b['kind']:8} {s['snr']:6.0f}   too weak above k_c")
+                continue
+            lines.append(f"{i + 1:>2} {b['kind']:8} {s['snr']:6.0f} {s['corr']:6.3f}"
+                         f" {s['width_ratio']:6.2f} {s['peak_ps']:8.0f} {100 * s['late']:5.1f}%")
+        for i, (b, s) in enumerate(zip(res["bands"], sh["bands"])):
+            if s["w"] is not None and s["snr"] >= MIN_SNR and (s["late"] > 0.05 or s["corr"] < 0.95):
+                lines.append(f"! band {i + 1}: its time shape is not the pulse's"
+                             f" (corr {s['corr']:.3f}, {100 * s['late']:.0f} % more late counts):"
+                             " emission under the line, or no scatter")
+        again = got.get("res")
+        if again is None:
+            lines.append("λ-FFT removal: " + got.get("note", ""))
+            return lines
+        lines.append(f"removal with the λ-FFT time shape (S/N ≥ {MIN_SNR:g}), against the fitted:")
+        for i, (q0, q1, u) in enumerate(zip(res["quality"], again["quality"], again["lfft_used"])):
+            if q0 is None or q1 is None:
+                continue
+            lines.append(f"{i + 1:>2} {100 * q1['removed']:7.1f}%  (fitted {100 * q0['removed']:.1f}%)"
+                         + ("" if u else "  fitted profile kept"))
+        return lines
 
     def _draw(self, res):
         D, S, F = res["_D"], res["S"], res["F"]
@@ -589,6 +678,14 @@ class ScatterDialog(_FitDialog):
             ax.plot(t, S[i], color=PIN, lw=1, label="scatter")
             ax.plot(t, F[i], color=INK_DIM, lw=1, ls="--", label="emission fit")
             ax.plot(t, C[i], color=ACCENT, lw=1, label="data - scatter")
+            sh = ((self._last or {}).get("_lfft") or {}).get("shapes")
+            k = res["bands"].index(b)
+            if sh is not None and sh["bands"][k]["w"] is not None:
+                # the band's counts seen along the wavelength axis, at the
+                # same wavelength
+                line = band_line(wls[i:i + 1], b)[0]
+                ax.plot(t, sh["bands"][k]["counts"] * line, color=INK, lw=0.9, ls=":",
+                        label="λ-FFT scatter")
             ax.set_yscale("symlog", linthresh=max(1.0, float(np.nanmax(np.abs(D[i]))) * 1e-3))
             ax.set_title(f"decay at {wls[i]:.1f} nm", fontsize=9)
             ink_legend(ax.legend(fontsize=7, facecolor=BG, edgecolor=LINE), INK)
@@ -652,7 +749,7 @@ class ScatterDialog(_FitDialog):
         return out
 
     def _redraw_spec(self):
-        res = self._last
+        res = self._shown()
         if res is None:
             return
         D = res["_D"]
@@ -706,7 +803,7 @@ class ScatterDialog(_FitDialog):
 
     # -- remove / database ------------------------------------------------
     def _apply(self):
-        res, m = self._last, self.model
+        res, m = self._shown(), self.model
         if res is None:
             return
         # the bands are kept in nm and ps of the record, not in bins: a later
@@ -716,6 +813,7 @@ class ScatterDialog(_FitDialog):
         m.scatter_sub = bool(m.scatter)
         m.subtract_background()
         res["_rev"] = m.rev                  # the removal is of this result: not stale
+        self._last["_rev"] = m.rev
         self.app.redraw(full=True)
         self.app._tell_dialogs()
         self._show_applied()
