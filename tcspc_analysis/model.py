@@ -302,6 +302,9 @@ class TRESModel:
         self.wls = p["wls"][idx] + self.wl_offset
         self.n_w, self.n_t = self.E_raw.shape
         self.col, self.n_cols, self.wl_step = wavelength_grid(self.wls)
+        # the counts as measured (same curves, bins and rebinning), before the
+        # solvent, scatter or background come off: what the FFT view reads
+        self.E_counts = self.E_raw.copy()
 
         # -- solvent: the same curves, bins and rebinning as the sample block,
         #    so the two line up cell for cell (solvent_mismatch() made sure the
@@ -322,6 +325,7 @@ class TRESModel:
             self.mask_rows |= (self.wls >= min(a, b)) & (self.wls <= max(a, b))
         if self.mask_rows.any():
             self.E_raw[self.mask_rows, :] = np.nan
+            self.E_counts[self.mask_rows, :] = np.nan
             if self.S_raw is not None:
                 self.S_raw[self.mask_rows, :] = np.nan
 

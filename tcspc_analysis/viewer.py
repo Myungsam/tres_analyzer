@@ -19,6 +19,7 @@ from .theme import FIXED_FONT, INK_FAINT, PIN, px
 from .viewer_figure import _MapFigure
 from .viewer_export import _Export
 from .viewer_pins import _Pins
+from .viewer_fft import _FFTPanel
 from .opju_export import OpjuStaging
 from .dialogs.crop import CropDialog
 from .dialogs.mask import MaskDialog
@@ -37,7 +38,7 @@ def bin_choices(res_ps):
 BIN_CHOICES = bin_choices(4.0)              # before a file is loaded (PicoHarp default)
 
 
-class TRESViewer(_MapFigure, _Export, _Pins):
+class TRESViewer(_MapFigure, _Export, _Pins, _FFTPanel):
     def __init__(self, parent, initial_path=None):
         self.parent = parent                  # the tab frame widgets pack into
         self.win = parent.winfo_toplevel()    # the window, for title/cursor
@@ -292,7 +293,8 @@ class TRESViewer(_MapFigure, _Export, _Pins):
                   foreground=INK_FAINT).pack(side="left")
         ttk.Label(bar, style="Status.TLabel",
                   text="map: drag = zoom | click = pin | right-click = reset      "
-                       "colorbar: drag = contrast | right-click = auto").pack(anchor="w", pady=(p(1), 0))
+                       "colorbar: drag = contrast | right-click = auto      "
+                       "FFT map: click = hold frequency").pack(anchor="w", pady=(p(1), 0))
 
         self._build_pin_row()       # (viewer_pins.py)
 
