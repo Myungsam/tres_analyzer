@@ -174,7 +174,7 @@ class FakeOrigin:
     def NewProject(self):
         self.scripts.append("<new project>")
 
-    contour_graph = "Graph3"            # what the style project's search finds
+    style_pages = ("Graph1", "Graph2")  # the graphs the style project has
 
     def Load(self, path):
         self.scripts.append(f"<load {path}>")
@@ -182,9 +182,9 @@ class FakeOrigin:
 
     def Execute(self, script):
         self.scripts.append(script)
-        if script.startswith("int tres_pid"):
-            self.LTStr["tres_src$"] = self.contour_graph
         if script.startswith("template_saveas"):
+            if re.search(r"pg:=\[([^\]]+)\]", script).group(1) not in self.style_pages:
+                return False
             name = re.search(r'template:="([^"]+)"', script).group(1)
             folder = re.search(r'filepath:="([^"]+)"', script).group(1)
             with open(os.path.join(folder, name + ".otpu"), "wb") as fh:
@@ -375,7 +375,7 @@ if root is not None:
         check("EADS columns", hdr[0] == "wavelength_nm" and all(h.startswith("EADS_") for h in hdr[1:]), hdr)
 
     if section("PIN-5"):
-        # the map takes the style of data_format.opju's contour graph
+        # the graphs take the style of data_format.opju's Graph1 / Graph2
         STYLE["path"] = os.path.join(TMP, "data_format.opju")
         with open(STYLE["path"], "wb") as fh:
             fh.write(b"fake")
@@ -383,27 +383,37 @@ if root is not None:
         _, log = opju_builder.build(os.path.join(TMP, "styled.opju"), files)
         org = FakeOrigin.instances[-1]
         sv = [s for s in org.scripts if s.startswith("template_saveas")]
-        check("style: the contour graph is saved as a template", len(sv) == 1 and "pg:=[Graph3]" in sv[0], sv)
+        check("style: Graph1 and Graph2 saved as templates",
+              len(sv) == 2 and "pg:=[Graph1]" in sv[0] and "pg:=[Graph2]" in sv[1], sv)
         load_i = org.scripts.index(f"<load {STYLE['path']}>")
         check("style: opened before the new project", load_i < org.scripts.index("<new project>"))
         vm = [s for s in org.scripts if s.startswith("plotvm")]
-        check("style: the map is drawn from it", len(vm) == 1 and "TRES_map_style.otpu" in vm[0], vm)
+        check("style: the map is drawn from Graph1's style", len(vm) == 1 and "TRES_map_style.otpu" in vm[0], vm)
         i = org.scripts.index(vm[0])
-        check("style: ranges and colour levels fitted to the map",
+        check("style: the map's ranges and colour levels fitted to the data",
               org.scripts[i + 1:i + 3] == ["layer -a;", "layer.cmap.updateScale();"], org.scripts[i + 1:i + 3])
+        check("style: our axis titles on the map", 'xb.text$ = tres_text$;' in org.scripts[i:i + 6])
         check("style: the colour scale says Counts",
-              org.LTStr.get("tres_text$") is not None and "Spectrum1.title=1; Spectrum1.title$=tres_text$;" in org.scripts
-              and any(s.startswith("Spectrum1") for s in org.scripts[i:]))
-        check("style: the other graphs keep their look",
-              all("TRES_map_style" not in s for s in org.scripts if s.startswith("plotxy")))
-        check("style: logged", any("map style" in ln and "Graph3" in ln for ln in log), log[:2])
-        FakeOrigin.contour_graph = ""
-        _, log = opju_builder.build(os.path.join(TMP, "nostyle.opju"), files)
+              "Spectrum1.title=1; Spectrum1.title$=tres_text$;" in org.scripts)
+        xy = [s for s in org.scripts if s.startswith("plotxy")]
+        dec = [s for s in xy if "Decays!" in s]
+        check("style: decays drawn from Graph2's style",
+              len(dec) == 1 and "TRES_decay_eads_style.otpu" in dec[0], dec)
+        eads = [s for s in xy if "EADS!" in s]
+        check("style: the EADS go into layer 2 of that graph (no graph of their own)",
+              len(eads) == 1 and "ogl:=[%(tres_g$)]2!" in eads[0], eads)
+        dads = [s for s in xy if "DADS!" in s]
+        check("style: the DADS get a graph of their own", len(dads) == 1 and "<new template:=line>" in dads[0], dads)
+        check("style: 4 graphs (map, decays+EADS, steady state, DADS)", len(vm) + len(xy) - 1 == 4, len(xy))
+        check("style: logged", any("graph style" in ln and "decay_eads" in ln and "map" in ln for ln in log), log[:2])
+        FakeOrigin.style_pages = ("Graph1",)
+        _, log = opju_builder.build(os.path.join(TMP, "halfstyle.opju"), files)
         org = FakeOrigin.instances[-1]
-        check("style: no contour graph -> built anyway, said so",
-              os.path.exists(os.path.join(TMP, "nostyle.opju")) and any("[!!] map style" in ln for ln in log)
-              and any("template:=contour" in s for s in org.scripts), log[:2])
-        FakeOrigin.contour_graph = "Graph3"
+        xy = [s for s in org.scripts if s.startswith("plotxy")]
+        check("style: no Graph2 -> built anyway, said so, EADS on their own",
+              os.path.exists(os.path.join(TMP, "halfstyle.opju")) and any("[!!] graph style  Graph2" in ln for ln in log)
+              and sum("EADS!" in s and "<new template:=line>" in s for s in xy) == 1, log[:3])
+        FakeOrigin.style_pages = ("Graph1", "Graph2")
         STYLE["path"] = None
         stage = app.opju_stage
         snap, files = stage.snapshot()

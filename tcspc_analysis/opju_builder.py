@@ -8,10 +8,15 @@ opens it. Every staged CSV becomes a worksheet of the workbook "Book1"; a
 slot with no CSV becomes an empty sheet. Each sheet with data then gets its
 graph.
 
-Graph look: the TRES map always takes the style of the contour graph in
-``Data\\data_format.opju`` (style_project): Origin opens that project first,
-saves its contour graph as a graph template, and the map is drawn from it
-(axes and colour scale then fitted to the TRES data). Otherwise - and for
+Graph look: the graphs follow the style of ``Data\\data_format.opju``
+(style_project) when it is there - the data are laid out as always, only
+the look is taken. Origin opens that project first and saves two of its
+graphs as graph templates (STYLE_GRAPHS): Graph1, the contour map, styles
+the TRES map; Graph2 - decay on top, EADS below - styles one graph with the
+pinned decays in its first layer and the EADS in its second. Fonts,
+colours, palette, layer layout and log / linear scales come from those;
+axis ranges, colour levels and titles are set for this data. The DADS get
+a graph of their own. Otherwise - and for
 the other graphs - a graph template (``.otpu``) named after the graph in
 ``origin_templates/`` next to this file is used when there is one - make it
 in Origin (graph window: File > Save Template As) to get your own axes,
@@ -65,8 +70,9 @@ AXIS_TITLES = {         # sheet -> (x title, y title)
 }
 # the project whose contour graph styles the TRES map (Data folder, local)
 STYLE_PROJECT_NAME = "data_format.opju"
-# plot type ids of a contour / heat map (LabTalk layer.plotN.pid)
-CONTOUR_PIDS = (226, 243, 105)
+# graphs of the style project saved as templates: (role, page, template name)
+STYLE_GRAPHS = (("map", "Graph1", "TRES_map_style"),
+                ("decay_eads", "Graph2", "TRES_decay_eads_style"))
 TEMPLATE_DIR = os.path.join(
     getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "origin_templates")
 
@@ -198,31 +204,31 @@ class Origin:
             if units is not None:
                 c.Units = units
 
-    def contour_template(self, project, out_dir, name):
-        """Open ``project``, save its first contour graph as ``name``.otpu in
-        ``out_dir`` (a LabTalk-safe folder); -> (path, graph name). The
-        project is closed again by the next NewProject, unsaved."""
+    def style_templates(self, project, out_dir):
+        """Open ``project`` and save its STYLE_GRAPHS as templates in
+        ``out_dir`` (a LabTalk-safe folder); -> ({role: path}, [problems]).
+        The project is closed again by the next NewProject, unsaved."""
         if not self.app.Load(os.path.abspath(project)):
             raise RuntimeError(f"Origin could not open {project}")
-        self.app.LTStr["tres_src$"] = ""
-        ids = " || ".join(f"tres_pid=={i}" for i in CONTOUR_PIDS)
-        self.lt('int tres_pid; tres_src$=""; '
-                'doc -e P { if (tres_src$=="") { loop(tres_li,1,page.nlayers) { page.active=tres_li; '
-                'loop(tres_pi,1,layer.numplot) { tres_pid=layer.plot$(tres_pi).pid; '
-                f'if (tres_src$=="" && ({ids})) tres_src$=%H; }} }} }} }}')
-        graph = str(self.app.LTStr["tres_src$"] or "").strip()
-        if not graph:
-            raise RuntimeError(f"{os.path.basename(project)} has no contour graph")
-        self.lt(f'template_saveas pg:=[{graph}] template:="{name}" filepath:="{out_dir}" '
-                'emf:=0 bmp:=0;')
-        path = os.path.join(out_dir, name + ".otpu")
-        if not os.path.isfile(path):
-            raise RuntimeError(f"Origin did not save the template of {graph}")
+        got, missing = {}, []
+        for role, page, name in STYLE_GRAPHS:
+            path = os.path.join(out_dir, name + ".otpu")
+            try:
+                if os.path.isfile(path):
+                    os.remove(path)             # a template of an earlier build
+                self.lt(f'template_saveas pg:=[{page}] template:="{name}" filepath:="{out_dir}" '
+                        'emf:=0 bmp:=0;')
+            except (OSError, RuntimeError):
+                pass
+            if os.path.isfile(path):
+                got[role] = path
+            else:
+                missing.append(page)
         try:
             self.app.IsModified = False         # NewProject then closes it unasked
         except Exception:
             pass
-        return path, graph
+        return got, missing
 
     def graph_count(self):
         return self.app.GraphPages.Count
@@ -391,13 +397,36 @@ def graph_columns(sheet, ncols):
     return 2, ncols
 
 
-def make_graph(org, sheet, arr, templates):
-    """The graph of one sheet; returns a note for the log."""
+def _titles(org, sheet):
+    """Our axis titles on the active layer (a style template's are another data's)."""
+    x, y = AXIS_TITLES.get(sheet, (None, None))
+    try:
+        if x:
+            org.set_text("xb", x)
+        if y:
+            org.set_text("yl", y)
+    except RuntimeError:
+        pass            # a graph without one of the titles
+
+
+def _try(org, *cmds):
+    for cmd in cmds:
+        try:
+            org.lt(cmd)
+        except RuntimeError:
+            pass
+
+
+def make_graph(org, sheet, arr, templates, styles=None):
+    """The graph of one sheet; returns a note for the log. ``styles``
+    ({role: path}) are the style project's templates."""
     name, kind, builtin = GRAPHS[sheet]
-    tmpl = templates.get(name)
+    style = (styles or {}).get("map") if kind == "contour" else None
+    tmpl = style or templates.get(name)
     ogl = f'[<new template:="{tmpl}">]' if tmpl else f"[<new template:={builtin}>]"
     rng = f"[{BOOK}]{sheet}!"
     ncols = arr.shape[1]
+    y1 = y2 = 0
     if kind == "contour":
         # columns 2.. are the wavelengths (X, from their Comments), rows the
         # delays (Y, from column 1)
@@ -408,35 +437,48 @@ def make_graph(org, sheet, arr, templates):
         y1, y2 = graph_columns(sheet, ncols)
         org.lt(f"plotxy iy:={rng}(1,{y1}:{y2}) plot:={PLOT_TYPE[kind]} rescale:=1 ogl:={ogl};")
         note = f"{y2 - y1 + 1} curve(s)"
-    if tmpl and kind == "contour":
-        # a template keeps the ranges and colour levels of the data it was
-        # made with: fit both to the map
-        for cmd in ("layer -a;", "layer.cmap.updateScale();"):
-            try:
-                org.lt(cmd)
-            except RuntimeError:
-                pass
+    if style:
+        # the style keeps its look; ranges, colour levels and titles are this data's
+        _try(org, "layer -a;", "layer.cmap.updateScale();")
+        _titles(org, sheet)
+    elif not tmpl:          # a template of one's own keeps its own axes and titles
+        org.lt("layer -a;")
+        _titles(org, sheet)
+        if kind != "contour" and y2 > y1:
+            org.lt("legend -r;")
     if kind == "contour":
-        # the colour scale's title says what the colours are (a template
-        # from another project may carry its own, e.g. "Absorbance")
+        # the colour scale's title says what the colours are
         try:
             org.app.LTStr["tres_text$"] = COLOR_SCALE_TITLE
             org.lt("Spectrum1.title=1; Spectrum1.title$=tres_text$;")
         except Exception:       # noqa: BLE001 - a map without a colour scale
             pass
-    if not tmpl:            # a template of one's own keeps its own axes and titles
-        org.lt("layer -a;")
-        x, y = AXIS_TITLES.get(sheet, (None, None))
-        try:
-            if x:
-                org.set_text("xb", x)
-            if y:
-                org.set_text("yl", y)
-        except RuntimeError:
-            pass            # a graph without one of the titles
-        if kind != "contour" and y2 > y1:
-            org.lt("legend -r;")
-    return note + (f", template {name}.otpu" if tmpl else f", Origin's '{builtin}' template")
+    how = ("style of data_format.opju" if style else
+           f"template {name}.otpu" if tmpl else f"Origin's '{builtin}' template")
+    return f"{note}, {how}"
+
+
+def make_decay_eads_graph(org, decays, eads, tmpl):
+    """One graph in the style of data_format.opju's Graph2: the pinned decays
+    in layer 1, the EADS (when staged) in layer 2; -> note."""
+    y1, y2 = graph_columns("Decays", decays.shape[1])
+    org.lt(f'plotxy iy:=[{BOOK}]Decays!(1,{y1}:{y2}) plot:={PLOT_TYPE["line"]} '
+           f'ogl:=[<new template:="{tmpl}">];')
+    org.lt("tres_g$=%H; page.active=1;")
+    _try(org, "layer -a;")
+    _titles(org, "Decays")
+    _try(org, "legend -r;")
+    note = f"decays {y2 - y1 + 1} curve(s)"
+    if eads is not None:
+        e1, e2 = graph_columns("EADS", eads.shape[1])
+        org.lt(f'plotxy iy:=[{BOOK}]EADS!(1,{e1}:{e2}) plot:={PLOT_TYPE["line"]} '
+               'ogl:=[%(tres_g$)]2!;')
+        org.lt("win -a %(tres_g$); page.active=2;")
+        _try(org, "layer -a;")
+        _titles(org, "EADS")
+        _try(org, "legend -r;")
+        note += f" + EADS {e2 - e1 + 1} curve(s) in layer 2"
+    return note + ", style of data_format.opju"
 
 
 # ==========================================================================
@@ -461,18 +503,22 @@ def build(out_path, files, progress_cb=None):
     log, data = [], {}
     org = Origin()
     try:
+        styles = {}
         style = style_project()
         if style:
-            step(0, f"map style from {os.path.basename(style)}")
+            step(0, f"graph style from {os.path.basename(style)}")
             tdir = safe_temp_dir()
             try:
                 if not tdir:
                     raise RuntimeError("no folder Origin can save a template to")
-                tpath, graph = org.contour_template(style, tdir, "TRES_map_style")
-                templates = dict(templates, TRES_map=tpath)
-                log.append(f"[OK] map style    contour graph {graph} of {os.path.basename(style)}")
-            except Exception as exc:        # noqa: BLE001 - the map then uses the next look
-                log.append(f"[!!] map style    {os.path.basename(style)} not used: {exc}")
+                styles, missing = org.style_templates(style, tdir)
+                if styles:
+                    log.append(f"[OK] graph style  {', '.join(sorted(styles))} from {os.path.basename(style)}")
+                if missing:
+                    log.append(f"[!!] graph style  {', '.join(missing)} of {os.path.basename(style)} "
+                               "could not be saved as a template - Origin's own look used")
+            except Exception as exc:        # noqa: BLE001 - the graphs then use the next look
+                log.append(f"[!!] graph style  {os.path.basename(style)} not used: {exc}")
         step(0, "new project")
         org.new_book([s for s, _, _ in jobs])
         for i, (sheet, path, prep) in enumerate(jobs, start=1):
@@ -490,9 +536,15 @@ def build(out_path, files, progress_cb=None):
             data[sheet] = arr
             log.append(f"[OK] {sheet:<14} {note} <- {os.path.basename(path)}")
         base = len(jobs)
-        for k, sheet in enumerate(with_data, start=1):
+        combined = "decay_eads" in styles and "Decays" in data
+        graphs = [s for s in with_data if not (combined and s == "EADS")]
+        for k, sheet in enumerate(graphs, start=1):
             step(base + k, f"graph {k} ({sheet})")
-            note = make_graph(org, sheet, data[sheet], templates)
+            if combined and sheet == "Decays":
+                note = make_decay_eads_graph(org, data["Decays"], data.get("EADS"), styles["decay_eads"])
+                sheet = "Decays+EADS"
+            else:
+                note = make_graph(org, sheet, data[sheet], templates, styles)
             log.append(f"[OK] Graph{k} {sheet:<14} {note}")
         step(total - 1, f"saving {os.path.basename(out_path)}")
         org.save(out_path)

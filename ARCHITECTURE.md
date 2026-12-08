@@ -9,7 +9,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 이 문서는 프로그램의 구성 요소와 그 사이의 데이터 흐름을 설명한다. 모든 다이어그램 아래에는 같은 내용을 표로 다시 적었다.
 
-- 대상: `tcspc_analysis/` 패키지 (파일 32개, 10,092줄)
+- 대상: `tcspc_analysis/` 패키지 (파일 32개, 10,144줄)
 - 실행: 프로젝트 폴더에서 `python -m tcspc_analysis [file.phu]`, 또는 같은 일을 하는 스크립트 `run_tcspc_analysis.py`
 - GUI: Tkinter(ttk) + matplotlib(TkAgg 백엔드)
 
@@ -29,7 +29,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `scatter.py` | 624 | 용매 산란(Rayleigh, Raman) 모델: Gaussian 선 모양 × 측정 IRF(또는 Gaussian) 시간 모양의 밴드, 시료 발광과 함께 맞추는 전역 피팅, 밴드 지도, 용매 데이터베이스(JSON) | `fit_scatter`, `detect_bands`, `scatter_map`, `IRFProfile`, `irf_profile_of`, `SolventDB`, `entry_from_fit`, `bands_from_entry` |
 | `map_style.py` | 42 | 지도를 그리는 방식: Display 묶음의 컬러맵·스타일 목록(TA_Analyzer_rev5처럼 Heatmap / Filled contour와 Levels), 창과 저장 이미지가 함께 쓰는 그리기 | `CMAPS`, `STYLES`, `DEFAULT_LEVELS`, `contour_levels`, `draw_map` |
 | `pins.py` | 115 | 고정한 decay: 중심 파장 ± 밴드 폭/2 안에 있는 측정 곡선의 평균, 같은 밴드의 용매 decay, 내보낼 표 | `band_indices`, `band_label`, `sample_decay`, `solvent_decay`, `solvent_matrix`, `decay_table`, `pin_name` |
-| `opju_builder.py` | 502 | Origin 프로젝트 만들기: 설치된 Origin을 COM(`comtypes`)으로 띄워 임시 저장한 CSV마다 Book1 시트와 그래프를 만들고 저장 (TA_Analyzer_rev5의 `ta_opju_builder.py` 방식) | `build`, `Origin`, `running_origin`, `load_comtypes`, `read_csv`, `make_graph`, `prepare_templates` |
+| `opju_builder.py` | 554 | Origin 프로젝트 만들기: 설치된 Origin을 COM(`comtypes`)으로 띄워 임시 저장한 CSV마다 Book1 시트와 그래프를 만들고 저장 (TA_Analyzer_rev5의 `ta_opju_builder.py` 방식) | `build`, `Origin`, `running_origin`, `load_comtypes`, `read_csv`, `make_graph`, `prepare_templates` |
 | `model.py` | 447 | 모델: TRES 데이터의 리비닝, 자르기, solvent 차감, 마스크, 산란 제거, 배경 제거. solvent 파일 호환성 검사, 지도의 파장 축 배치 | `TRESModel`, `solvent_mismatch`, `wavelength_grid`, `BG_WINDOW_PS` |
 | `theme.py` | 238 | 색상 상수(버튼 역할 색 포함), 이름 붙인 글꼴, ttk 테마와 역할별 버튼 스타일, 그림 축 꾸미기, 화면 배율 처리 | `apply_theme`, `shade_wl_masks`, `style_plot_ax`, `preview_norm_cmap`, `dpi_aware`, `ui_scale`, `px`, `scaled_geometry`, `ROLES`, `UI_FONT`, `FIXED_FONT` |
 | `ui.py` | 202 | 창들이 함께 쓰는 위젯 조각: 역할 색 버튼, 제목 있는 묶음, 화살표로 값을 바꾸는 숫자 칸, 그림 도구 막대 | `button`, `group`, `spin`, `NavToolbar`, `attach_toolbar` |
@@ -472,7 +472,7 @@ flowchart LR
 | Global analysis의 Export results | `GlobalAnalysisDialog.export_results` → `export_analysis` | `{이름}_EADS.csv`, `{이름}_DADS.csv` (본 화면에는 EADS 버튼이 없음) | `EADS` → EADS, `DADS` → DADS |
 | Export OPJU... | `open_opju_window` → `OpjuDatasetDialog.save` → `build` | 새 `.opju`: Book1에 시트 다섯 개(+ Kinetics_fit), 데이터가 있는 시트마다 그래프 | — |
 
-`build`는 실행 중인 Origin이 있으면 시작하지 않는다(`running_origin`). Origin을 COM으로 새로 띄워 새 프로젝트에 시트를 만들고(`PutWorksheet`, NaN은 Origin의 결측값으로), 열 이름·단위·주석을 붙이고, 다시 읽어 CSV와 같은지 확인한 뒤 그래프를 만든다. TRES map 그래프는 `Data\data_format.opju`가 있으면 항상 그 파일의 contour 그래프 모양을 따른다(`style_project`, `Origin.contour_template`): 새 프로젝트를 만들기 전에 그 파일을 열어 첫 contour 그래프(plot id 226, 243, 105)를 `template_saveas`로 임시 `.otpu`로 저장하고, 지도를 그 템플릿으로 그린 뒤 축 범위와 색 단계를 TRES 데이터에 맞춘다(`layer -a`, `layer.cmap.updateScale()`). 실패하면 로그와 저장 완료 창에 이유를 적고 아래 순서로 넘어간다. 나머지 그래프 모양은 `origin_templates/`의 `.otpu` 템플릿(`TRES_map`, `TRES_decays` 등)이 있으면 그것을, 없으면 Origin 기본 템플릿(지도는 contour, 나머지는 line)을 쓴다. 처리 조건 한 줄(`_export_note`)이 이미지와 CSV 머리말에 함께 기록된다. solvent 차감이 켜져 있으면 이 줄에 solvent 파일 이름, 비율, 잘린 bin의 비율이 들어가고, 피팅 결과 CSV(`_kinetics`, `_DADS`, `_EADS`)의 머리말에도 같은 줄이 추가된다.
+`build`는 실행 중인 Origin이 있으면 시작하지 않는다(`running_origin`). Origin을 COM으로 새로 띄워 새 프로젝트에 시트를 만들고(`PutWorksheet`, NaN은 Origin의 결측값으로), 열 이름·단위·주석을 붙이고, 다시 읽어 CSV와 같은지 확인한 뒤 그래프를 만든다. 그래프 모양은 `Data\data_format.opju`가 있으면 그 파일을 따른다(데이터 구성은 그대로, 모양만; `style_project`, `Origin.style_templates`, `STYLE_GRAPHS`): 새 프로젝트를 만들기 전에 그 파일을 열어 Graph1(contour map)과 Graph2(위 decay, 아래 EADS)를 `template_saveas`로 임시 `.otpu`로 저장한다. TRES map은 Graph1 모양으로 그리고, 고정한 decay는 Graph2 모양의 그래프 1층에, EADS는 같은 그래프 2층에 그린다(`make_decay_eads_graph`). DADS는 따로 그래프를 만든다. 글꼴·색·팔레트·층 배치·log/linear는 템플릿 것을 쓰고, 축 범위·색 단계·축 제목은 이 데이터에 맞춘다(`layer -a`, `layer.cmap.updateScale()`, 색 막대 제목 Counts). 저장하지 못한 그래프가 있으면 로그와 저장 완료 창에 적고 아래 순서로 넘어간다. 그 밖의 그래프 모양은 `origin_templates/`의 `.otpu` 템플릿(`TRES_map`, `TRES_decays` 등)이 있으면 그것을, 없으면 Origin 기본 템플릿(지도는 contour, 나머지는 line)을 쓴다. 처리 조건 한 줄(`_export_note`)이 이미지와 CSV 머리말에 함께 기록된다. solvent 차감이 켜져 있으면 이 줄에 solvent 파일 이름, 비율, 잘린 bin의 비율이 들어가고, 피팅 결과 CSV(`_kinetics`, `_DADS`, `_EADS`)의 머리말에도 같은 줄이 추가된다.
 
 ### 4.6.1 고정한 decay (Pin)
 

@@ -212,7 +212,7 @@ Kinetics 창처럼 왼쪽 칸에 **Fit setup** 묶음, **Export** 묶음, 결과
 **Export OPJU...** 는 TA_Analyzer와 같은 방식입니다. **opju dataset info** 창이 열리고, 표에 시트마다 임시 저장된 CSV(Saved)와 아직 없는 것(그 데이터를 내보내는 버튼)이 나옵니다. **Save**를 누르고 저장할 이름을 정하면 설치된 Origin을 보이지 않게 띄워 새 프로젝트를 만듭니다. `Book1`에 시트 다섯 개(TRES_map, Steady_state, Decays, EADS, DADS, Kinetics fit을 내보냈으면 Kinetics_fit도)가 생기고, 데이터가 있는 시트마다 그래프가 만들어집니다. 데이터가 없는 시트는 비어 있습니다. 진행 상황은 창 아래에 나오고, 끝나면 창이 닫힙니다. **Cancel**은 임시 저장을 그대로 두고 창만 닫습니다. 임시 저장은 같은 항목을 다시 내보내면 마지막 것으로 바뀌고, 다른 `.phu`를 열면 비워집니다.
 
 - **OriginLab Origin(2018 이상)이 설치된 PC**와 `comtypes` 패키지가 필요합니다(`TCSPC_analysis.bat`이 설치합니다). Origin이 실행 중이면 저장하지 않으니, 작업을 저장하고 Origin을 모두 닫은 뒤 누르세요.
-- TRES map 그래프 모양: 프로그램 폴더의 `Data\data_format.opju`가 있으면 항상 그 파일에 있는 contour 그래프의 모양(색, 축, 글꼴, 색 막대)을 씁니다. 축 범위와 색 단계만 TRES 데이터에 맞춥니다. 그 파일에서 contour 그래프를 찾지 못하면 저장 완료 창에 이유를 적고 아래의 템플릿이나 기본 모양으로 그립니다.
+- 그래프 모양: 프로그램 폴더의 `Data\data_format.opju`가 있으면 그 파일의 그래프 모양을 따릅니다. 시트와 데이터 구성은 그대로입니다. TRES map은 Graph1(contour map) 모양으로 그리고, 고정한 decay와 EADS는 Graph2처럼 한 그래프의 위(decay)와 아래(EADS) 층에 그립니다. DADS는 따로 그래프를 만듭니다. 글꼴, 색, 팔레트, 층 배치, log 축은 그 파일을 따르고, 축 범위와 색 단계, 축 제목은 내보내는 데이터에 맞춥니다(색 막대 제목은 Counts). 그 파일에서 그래프를 가져오지 못하면 저장 완료 창에 이유를 적고 아래 기본 모양으로 그립니다.
 - 그래프 모양: 기본은 Origin 자체의 contour, line 템플릿입니다. Origin에서 그래프를 원하는 모양으로 만든 뒤 그래프 템플릿(`.otpu`)으로 저장해 `tcspc_analysis\origin_templates\`에 `TRES_map.otpu`, `TRES_steady_state.otpu`, `TRES_decays.otpu`, `TRES_EADS.otpu`, `TRES_DADS.otpu`, `TRES_kinetics_fit.otpu`라는 이름으로 두면 그 템플릿을 씁니다.
 
 ## 마우스·키 조작
