@@ -53,6 +53,7 @@ GRAPHS = {
     "DADS":         ("TRES_DADS", "line", "line"),
     "Kinetics_fit": ("TRES_kinetics_fit", "line", "line"),
 }
+COLOR_SCALE_TITLE = "Counts"     # the TRES map's colour scale
 PLOT_TYPE = {"line": 200, "scatter": 201, "contour": 226}
 AXIS_TITLES = {         # sheet -> (x title, y title)
     "TRES_map": ("Wavelength (nm)", "Time (ps)"),
@@ -415,6 +416,14 @@ def make_graph(org, sheet, arr, templates):
                 org.lt(cmd)
             except RuntimeError:
                 pass
+    if kind == "contour":
+        # the colour scale's title says what the colours are (a template
+        # from another project may carry its own, e.g. "Absorbance")
+        try:
+            org.app.LTStr["tres_text$"] = COLOR_SCALE_TITLE
+            org.lt("Spectrum1.title=1; Spectrum1.title$=tres_text$;")
+        except Exception:       # noqa: BLE001 - a map without a colour scale
+            pass
     if not tmpl:            # a template of one's own keeps its own axes and titles
         org.lt("layer -a;")
         x, y = AXIS_TITLES.get(sheet, (None, None))

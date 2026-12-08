@@ -26,7 +26,6 @@ from .dialogs.kinetics import KineticsDialog
 from .dialogs.global_analysis import GlobalAnalysisDialog
 from .dialogs.scatter import ScatterDialog
 
-CMAPS = ["turbo", "viridis", "inferno", "magma", "plasma", "cividis", "gray"]
 BIN_FACTORS = (1, 2, 4, 8, 16, 32, 64)      # time bins of the file summed into one
 
 
@@ -271,21 +270,7 @@ class TRESViewer(_MapFigure, _Export, _Pins):
         # -- Display: how the map is shown --
         g = group(row, "Display")
         groups.append(g)
-        a, b, c = line(g), line(g), line(g)
-
-        label(a, "Colormap:")
-        self.var_cmap = tk.StringVar(value="turbo")
-        cb = ttk.Combobox(a, textvariable=self.var_cmap, values=CMAPS,
-                          width=9, state="readonly")
-        cb.pack(side="left")
-        cb.bind("<<ComboboxSelected>>", lambda e: self._on_colormap())
-
-        self.var_log = tk.BooleanVar(value=True)
-        ttk.Checkbutton(b, text="Log color", variable=self.var_log,
-                        command=self._on_log_color).pack(side="left")
-
-        button(c, "Reset zoom", self.reset_view).pack(side="left", padx=(0, p(4)))
-        button(c, "Auto contrast", self.reset_contrast).pack(side="left")
+        self._build_display(g, line, label, p)     # viewer_figure.py
 
         for i, g in enumerate(groups):
             g.pack(side="left", fill="y", padx=(0, p(4) if i < len(groups) - 1 else 0))

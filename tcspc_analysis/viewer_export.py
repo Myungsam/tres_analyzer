@@ -5,10 +5,12 @@ import os
 import numpy as np
 
 from matplotlib.figure import Figure
+from matplotlib.ticker import LogFormatterSciNotation, LogLocator
 
 from tkinter import filedialog, messagebox
 
 from .paths import user_dir
+from .map_style import draw_map
 from .opju_export import OpjuDatasetDialog, stage as stage_opju
 from .pins import decay_table
 from .model import wavelength_grid
@@ -157,11 +159,8 @@ class _Export:
             wide = np.full((Z.shape[0], n_cols), np.nan)
             wide[:, col] = Z
             Z = wide
-        im = ax.imshow(
-            np.ma.masked_less(Z, lo) if log else Z,
-            aspect="auto", origin="lower", cmap=cmap, norm=norm,
-            extent=self._extent_of(wls, times), interpolation="nearest",
-        )
+        im = draw_map(ax, Z, self._extent_of(wls, times), cmap, norm, log,
+                      *self._map_style())       # the window's Style and Levels
         ext = self._extent_of(wls, times)
         shade_wl_masks(ax, self.model.masks, ext[0], ext[1])
         ax.set_xlabel("Wavelength (nm)", fontsize=9.5)
@@ -175,6 +174,9 @@ class _Export:
                  fontsize=8, ha="left", va="bottom")
 
         cb = fig.colorbar(im, cax=cax)
+        if log and self._map_style()[0] != "Heatmap":     # label decades, not level edges
+            cb.ax.yaxis.set_major_locator(LogLocator(base=10))
+            cb.ax.yaxis.set_major_formatter(LogFormatterSciNotation())
         cb.set_label("Counts" + (" (log)" if log else ""),
                      color=INK_FAINT, fontsize=8.5)
         cb.ax.tick_params(colors=INK_FAINT, labelsize=7.5)

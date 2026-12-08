@@ -8,9 +8,12 @@ from matplotlib.colors import LogNorm, Normalize
 from matplotlib.figure import Figure
 from matplotlib.gridspec import GridSpec
 from matplotlib.patches import Rectangle
-from matplotlib.ticker import EngFormatter, MaxNLocator
+from matplotlib.ticker import EngFormatter, LogFormatterSciNotation, LogLocator, MaxNLocator
 
-from .ui import attach_toolbar
+from tkinter import ttk
+
+from .map_style import CMAPS, DEFAULT_LEVELS, STYLES, draw_map
+from .ui import attach_toolbar, button, spin
 from .util import wavelength_to_rgb
 from .theme import ACCENT, BG, INK, INK_DIM, INK_FAINT, LINE, PANEL, PIN, READOUT_BG, READOUT_FG, WARN, shade_wl_masks
 
@@ -21,6 +24,83 @@ class _MapFigure:
     pin, zoom rectangle). Part of TRESViewer (viewer.py), which owns the
     model and the controls.
     """
+
+    # -- the Display group: how the map is shown ----------------------------
+    def _build_display(self, g, line, label, p):
+        """Colormap, Log color; Style (Heatmap / Filled contour) and its
+        Levels; Z min / Z max (the colour range, as dragging on the colour
+        bar sets it); Reset zoom, Auto contrast. After TA_Analyzer_rev5's
+        map strip."""
+        a, b, z, c = line(g), line(g), line(g), line(g)
+        label(a, "Colormap:")
+        self.var_cmap = tk.StringVar(value="turbo")
+        cb = ttk.Combobox(a, textvariable=self.var_cmap, values=CMAPS, width=9, state="readonly")
+        cb.pack(side="left")
+        cb.bind("<<ComboboxSelected>>", lambda e: self._on_colormap())
+        self.var_log = tk.BooleanVar(value=True)
+        ttk.Checkbutton(a, text="Log color", variable=self.var_log,
+                        command=self._on_log_color).pack(side="left", padx=(p(6), 0))
+
+        label(b, "Style:")
+        self.var_style = tk.StringVar(value=STYLES[0])
+        cs = ttk.Combobox(b, textvariable=self.var_style, values=STYLES, width=13, state="readonly")
+        cs.pack(side="left")
+        cs.bind("<<ComboboxSelected>>", lambda e: self._on_style())
+        label(b, "Levels:", gap=p(6))
+        self.var_levels = tk.StringVar(value=str(DEFAULT_LEVELS))
+        self.ent_levels = spin(b, self.var_levels, 1, lo=2, hi=200, width=4, on_change=self._on_style)
+        self.ent_levels.pack(side="left")
+        for ev in ("<Return>", "<FocusOut>"):
+            self.ent_levels.bind(ev, lambda e: self._on_style())
+
+        self.var_zmin, self.var_zmax = tk.StringVar(value=""), tk.StringVar(value="")
+        for text, var, gap in (("Z min:", self.var_zmin, 0), ("Z max:", self.var_zmax, p(6))):
+            label(z, text, gap=gap)
+            e = ttk.Entry(z, textvariable=var, width=8)
+            e.pack(side="left")
+            for ev in ("<Return>", "<FocusOut>"):
+                e.bind(ev, lambda ev_: self._on_z_box())
+
+        button(c, "Reset zoom", self.reset_view).pack(side="left", padx=(0, p(4)))
+        button(c, "Auto contrast", self.reset_contrast).pack(side="left")
+
+    def _map_style(self):
+        """(style, levels) of the Display group."""
+        style = self.var_style.get() if hasattr(self, "var_style") else STYLES[0]
+        try:
+            levels = min(200, max(2, int(float(self.var_levels.get()))))
+        except (AttributeError, ValueError):
+            levels = DEFAULT_LEVELS
+        return style, levels
+
+    def _on_style(self):
+        if self.model:
+            self.redraw(full=True)
+
+    def _on_z_box(self):
+        """Z min / Z max typed: the colour range (as a drag on the colour bar)."""
+        if not self.model:
+            return
+        try:
+            lo, hi = float(self.var_zmin.get()), float(self.var_zmax.get())
+        except ValueError:
+            self._show_z()
+            return
+        if hi <= lo:
+            self._show_z()
+            return
+        if (self.var_zmin.get(), self.var_zmax.get()) != getattr(self, "_z_shown", None):
+            self.clim = (lo, hi)            # typed, not just what is shown
+            self._recolor()
+
+    def _show_z(self):
+        """Z min / Z max show the colour range in use."""
+        if not hasattr(self, "var_zmin") or not self.model:
+            return
+        norm = self._color_scale()[0]
+        self._z_shown = (f"{norm.vmin:.6g}", f"{norm.vmax:.6g}")
+        self.var_zmin.set(self._z_shown[0])
+        self.var_zmax.set(self._z_shown[1])
 
     # -- figure -----------------------------------------------------------
     def _build_figure(self):
@@ -349,7 +429,8 @@ class _MapFigure:
         """Give the map its colormap, linear / log colour scale and contrast."""
         if not self.model:
             return
-        if getattr(self, "im", None) is None or self.im.axes is None:
+        if (getattr(self, "im", None) is None or self.im.axes is None
+                or self._map_style()[0] != STYLES[0]):    # a contour is drawn anew
             self.redraw(full=True)
             return
         m = self.model
@@ -367,8 +448,13 @@ class _MapFigure:
         cb.set_label("Counts" + (" (log)" if log else "")
                      + ("" if self.clim is None else "  [manual]"),
                      color=INK_FAINT, fontsize=8)
+        if log and self._map_style()[0] != STYLES[0]:
+            # a contour's bar would label its level edges (1.19271 x 10^4)
+            cb.ax.yaxis.set_major_locator(LogLocator(base=10))
+            cb.ax.yaxis.set_major_formatter(LogFormatterSciNotation())
         cb.ax.tick_params(colors=INK_FAINT, labelsize=7.5)
         cb.outline.set_color(LINE)
+        self._show_z()
 
     def _reframe(self):
         """Show the zoom rectangle self.view (or the whole map); the panels
@@ -427,11 +513,9 @@ class _MapFigure:
 
         # ---- 2D map ----
         Z = m.on_grid(m.E).T                # columns on the real wavelength axis
-        Z = np.ma.masked_less(Z, lo) if log else Z
-        self.im = self.ax_map.imshow(
-            Z, aspect="auto", origin="lower", cmap=cmap, norm=norm,
-            extent=[w_lo, w_hi, m.t_lo, m.t_hi], interpolation="nearest",
-        )
+        style, levels = self._map_style()
+        self.im = draw_map(self.ax_map, Z, (w_lo, w_hi, m.t_lo, m.t_hi), cmap, norm, log,
+                           style, levels)
         # masked-out wavelength bands ride on top of the heatmap as hatched bars
         shade_wl_masks(self.ax_map, m.masks, w_lo, w_hi)
         # explicit limits so adding the rubber-band patch cannot autoscale them

@@ -242,7 +242,7 @@ class FakeComtypes:
 opju_builder.load_comtypes = lambda: FakeComtypes
 
 root = None
-if any(section(s) for s in ("PIN-3", "PIN-4", "PIN-5", "PIN-6")):
+if any(section(s) for s in ("PIN-3", "PIN-4", "PIN-5", "PIN-6", "PIN-7")):
     try:
         import tkinter as tk
         from tkinter import ttk
@@ -391,6 +391,9 @@ if root is not None:
         i = org.scripts.index(vm[0])
         check("style: ranges and colour levels fitted to the map",
               org.scripts[i + 1:i + 3] == ["layer -a;", "layer.cmap.updateScale();"], org.scripts[i + 1:i + 3])
+        check("style: the colour scale says Counts",
+              org.LTStr.get("tres_text$") is not None and "Spectrum1.title=1; Spectrum1.title$=tres_text$;" in org.scripts
+              and any(s.startswith("Spectrum1") for s in org.scripts[i:]))
         check("style: the other graphs keep their look",
               all("TRES_map_style" not in s for s in org.scripts if s.startswith("plotxy")))
         check("style: logged", any("map style" in ln and "Graph3" in ln for ln in log), log[:2])
@@ -440,6 +443,36 @@ if root is not None:
         except FileNotFoundError:
             check("nothing staged is refused", True)
 
+    if section("PIN-7"):
+        from matplotlib.contour import ContourSet
+        from matplotlib.image import AxesImage
+        from tcspc_analysis import map_style
+        check("map: a heatmap by default", isinstance(app.im, AxesImage) and app.var_style.get() == "Heatmap")
+        check("map: colormaps as in TA_Analyzer (jet, hot, cool added)",
+              {"turbo", "jet", "hot", "cool", "gray"} <= set(map_style.CMAPS))
+        check("Z boxes show the colour range", float(app.var_zmin.get()) == app._color_scale()[0].vmin
+              and float(app.var_zmax.get()) > 0, (app.var_zmin.get(), app.var_zmax.get()))
+        app._on_z_box(); pump(0.05)
+        check("Z boxes left as shown keep the contrast automatic", app.clim is None)
+        app.var_zmin.set("5"); app.var_zmax.set("50"); app._on_z_box(); pump(0.05)
+        check("typed Z min / max set the colour range", app.clim == (5.0, 50.0)
+              and app.im.norm.vmin == 5.0 and app.im.norm.vmax == 50.0)
+        app.var_style.set("Filled contour"); app.var_levels.set("12"); app._on_style(); pump(0.1)
+        check("Filled contour: a contour with the levels asked", isinstance(app.im, ContourSet)
+              and len(app.im.levels) == 13 and app.im.levels[0] == 5.0, getattr(app.im, "levels", None))
+        app.var_cmap.set("jet"); app._on_colormap(); pump(0.05)
+        check("contour: colormap change redraws it", isinstance(app.im, ContourSet) and app.im.cmap.name.startswith("jet"))
+        app.var_log.set(False); app._on_log_color(); app.reset_contrast(); pump(0.05)
+        check("contour, linear, auto contrast", isinstance(app.im, ContourSet) and app.clim is None
+              and np.isclose(app.im.levels[0], 0.0), app.im.levels[:2])
+        app.update_cursor(); pump(0.05)
+        png = os.path.join(EXPORTS, "contour.png")
+        save_as["path"] = png
+        app.save_map_image(); pump(0.05)
+        check("Save map image takes the style", os.path.exists(png) and os.path.getsize(png) > 1000)
+        app.var_style.set("Heatmap"); app.var_log.set(True); app.var_cmap.set("turbo"); app._on_style(); pump(0.1)
+        check("back to the heatmap", isinstance(app.im, AxesImage))
+
     if section("PIN-6"):
         app.open_opju_window(); pump(0.2)
         w = app._opju_win
@@ -460,7 +493,7 @@ if root is not None:
 
     top.destroy()
     root.destroy()
-    left = [b for b in boxes if b[1] not in ("Export complete",)]
+    left = [b for b in boxes if b[1] not in ("Export complete", "Map image saved")]
     check("no unexpected message box", not left, left)
     check("no Tk callback exception", not cb_errors, cb_errors[0][-1500:] if cb_errors else "")
 

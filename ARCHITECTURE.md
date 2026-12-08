@@ -9,7 +9,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 이 문서는 프로그램의 구성 요소와 그 사이의 데이터 흐름을 설명한다. 모든 다이어그램 아래에는 같은 내용을 표로 다시 적었다.
 
-- 대상: `tcspc_analysis/` 패키지 (파일 31개, 9,970줄)
+- 대상: `tcspc_analysis/` 패키지 (파일 32개, 10,092줄)
 - 실행: 프로젝트 폴더에서 `python -m tcspc_analysis [file.phu]`, 또는 같은 일을 하는 스크립트 `run_tcspc_analysis.py`
 - GUI: Tkinter(ttk) + matplotlib(TkAgg 백엔드)
 
@@ -27,8 +27,9 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `util.py` | 102 | 헬퍼: 파장 → RGB 변환, 피크/FWHM 계산 | `wavelength_to_rgb`, `fwhm_of`, `short_name` |
 | `fitting.py` | 851 | 피팅 커널: IRF 컨볼루션 지수 모델, 단일 곡선 피팅, 전역 피팅, EADS 변환 | `exp_irf_conv`, `stretched_irf_conv`, `build_ga_basis`, `fit_single_trace`, `fit_global_analysis`, `compute_eads_from_dads` |
 | `scatter.py` | 624 | 용매 산란(Rayleigh, Raman) 모델: Gaussian 선 모양 × 측정 IRF(또는 Gaussian) 시간 모양의 밴드, 시료 발광과 함께 맞추는 전역 피팅, 밴드 지도, 용매 데이터베이스(JSON) | `fit_scatter`, `detect_bands`, `scatter_map`, `IRFProfile`, `irf_profile_of`, `SolventDB`, `entry_from_fit`, `bands_from_entry` |
+| `map_style.py` | 42 | 지도를 그리는 방식: Display 묶음의 컬러맵·스타일 목록(TA_Analyzer_rev5처럼 Heatmap / Filled contour와 Levels), 창과 저장 이미지가 함께 쓰는 그리기 | `CMAPS`, `STYLES`, `DEFAULT_LEVELS`, `contour_levels`, `draw_map` |
 | `pins.py` | 115 | 고정한 decay: 중심 파장 ± 밴드 폭/2 안에 있는 측정 곡선의 평균, 같은 밴드의 용매 decay, 내보낼 표 | `band_indices`, `band_label`, `sample_decay`, `solvent_decay`, `solvent_matrix`, `decay_table`, `pin_name` |
-| `opju_builder.py` | 493 | Origin 프로젝트 만들기: 설치된 Origin을 COM(`comtypes`)으로 띄워 임시 저장한 CSV마다 Book1 시트와 그래프를 만들고 저장 (TA_Analyzer_rev5의 `ta_opju_builder.py` 방식) | `build`, `Origin`, `running_origin`, `load_comtypes`, `read_csv`, `make_graph`, `prepare_templates` |
+| `opju_builder.py` | 502 | Origin 프로젝트 만들기: 설치된 Origin을 COM(`comtypes`)으로 띄워 임시 저장한 CSV마다 Book1 시트와 그래프를 만들고 저장 (TA_Analyzer_rev5의 `ta_opju_builder.py` 방식) | `build`, `Origin`, `running_origin`, `load_comtypes`, `read_csv`, `make_graph`, `prepare_templates` |
 | `model.py` | 447 | 모델: TRES 데이터의 리비닝, 자르기, solvent 차감, 마스크, 산란 제거, 배경 제거. solvent 파일 호환성 검사, 지도의 파장 축 배치 | `TRESModel`, `solvent_mismatch`, `wavelength_grid`, `BG_WINDOW_PS` |
 | `theme.py` | 238 | 색상 상수(버튼 역할 색 포함), 이름 붙인 글꼴, ttk 테마와 역할별 버튼 스타일, 그림 축 꾸미기, 화면 배율 처리 | `apply_theme`, `shade_wl_masks`, `style_plot_ax`, `preview_norm_cmap`, `dpi_aware`, `ui_scale`, `px`, `scaled_geometry`, `ROLES`, `UI_FONT`, `FIXED_FONT` |
 | `ui.py` | 202 | 창들이 함께 쓰는 위젯 조각: 역할 색 버튼, 제목 있는 묶음, 화살표로 값을 바꾸는 숫자 칸, 그림 도구 막대 | `button`, `group`, `spin`, `NavToolbar`, `attach_toolbar` |
@@ -44,10 +45,10 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `dialogs/kinetics.py` | 411 | Kinetics 창 | `KineticsDialog` |
 | `dialogs/global_analysis.py` | 533 | Global analysis 창 | `GlobalAnalysisDialog` |
 | `dialogs/scatter.py` | 596 | Scatter 창: 밴드 찾기·불러오기, 산란 피팅, 지도에서 빼기, 용매 데이터베이스 저장·삭제 | `ScatterDialog`, `BandTable` |
-| `viewer_figure.py` | 835 | TRES 탭의 일부: 그림(지도, decay, spectrum, steady state, 컬러바)을 그리는 일과 마우스 조작(커서, 고정, 확대 사각형) | `_MapFigure` |
-| `viewer_export.py` | 464 | TRES 탭의 일부: 지도 그림, TRES·pin CSV(각각 `.opju`용으로 임시 저장), 저장 창의 시작 폴더(`_save_dir`), 피팅 창의 내보내기가 거치는 경로, opju dataset info 창 열기 | `_Export`, `CSV_NUMBER` |
+| `viewer_figure.py` | 919 | TRES 탭의 일부: 그림(지도, decay, spectrum, steady state, 컬러바)을 그리는 일과 마우스 조작(커서, 고정, 확대 사각형) | `_MapFigure` |
+| `viewer_export.py` | 466 | TRES 탭의 일부: 지도 그림, TRES·pin CSV(각각 `.opju`용으로 임시 저장), 저장 창의 시작 폴더(`_save_dir`), 피팅 창의 내보내기가 거치는 경로, opju dataset info 창 열기 | `_Export`, `CSV_NUMBER` |
 | `viewer_pins.py` | 200 | TRES 탭의 일부: 그림 아래의 Pin 줄(Pin, All of pin removed, λ·밴드 폭 칸)과 Decay 패널의 고정한 decay·용매 decay, 지도 위의 밴드 표시 | `_Pins` |
-| `viewer.py` | 638 | TRES 탭: 설정 줄, 파일 열기, 설정 적용, 팝업 창 관리. 위 세 모듈의 클래스를 물려받음 | `TRESViewer` |
+| `viewer.py` | 623 | TRES 탭: 설정 줄, 파일 열기, 설정 적용, 팝업 창 관리. 위 세 모듈의 클래스를 물려받음 | `TRESViewer` |
 | `freezelog.py` | 216 | 멈춤 기록 | `FreezeLog` |
 | `app.py` | 84 | 창과 탭을 만들고 이벤트 루프 시작 | `main` |
 
@@ -55,7 +56,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 | 모듈 | 가져다 쓰는 모듈 |
 |---|---|
-| `version.py`, `paths.py`, `phu.py`, `util.py`, `fitting.py`, `theme.py`, `pins.py` | (패키지의 다른 모듈을 쓰지 않음) |
+| `version.py`, `paths.py`, `phu.py`, `util.py`, `fitting.py`, `theme.py`, `pins.py`, `map_style.py` | (패키지의 다른 모듈을 쓰지 않음) |
 | `opju_builder.py` | `paths.py` |
 | `scatter.py` | `fitting.py`, `paths.py` |
 | `model.py` | `util.py`, `scatter.py` |
@@ -71,9 +72,9 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `dialogs/global_analysis.py` | `fitting.py`, `model.py`, `theme.py`, `ui.py`, `dialogs/common.py` |
 | `dialogs/scatter.py` | `scatter.py`, `theme.py`, `ui.py`, `dialogs/common.py` |
 | `opju_export.py` | `opju_builder.py`, `theme.py`, `ui.py` |
-| `viewer_figure.py` | `util.py`, `theme.py`, `ui.py` |
+| `viewer_figure.py` | `map_style.py`, `util.py`, `theme.py`, `ui.py` |
 | `viewer_pins.py` | `pins.py`, `theme.py`, `ui.py` |
-| `viewer_export.py` | `paths.py`, `model.py`, `theme.py`, `pins.py`, `opju_export.py` |
+| `viewer_export.py` | `paths.py`, `map_style.py`, `model.py`, `theme.py`, `pins.py`, `opju_export.py` |
 | `viewer.py` | `phu.py`, `util.py`, `model.py`, `theme.py`, `ui.py`, `opju_export.py`, `viewer_figure.py`, `viewer_export.py`, `viewer_pins.py`, `dialogs/crop.py`, `dialogs/mask.py`, `dialogs/kinetics.py`, `dialogs/global_analysis.py`, `dialogs/scatter.py` |
 | `freezelog.py` | `version.py`, `paths.py` |
 | `app.py` | `version.py`, `paths.py`, `theme.py`, `flim.py`, `viewer.py`, `freezelog.py` |
@@ -339,7 +340,8 @@ solvent 차감은 4단계에서만 일어난다. solvent의 곡선은 샘플과 
 | Time end, Bin, IRF·t0·배경 체크박스, BG window | `apply_params` | 모델 설정 → `rebuild` |
 | Subtract solvent 체크박스 | `apply_params` | `solvent_sub` → `rebuild`. 체크박스와 라벨은 `redraw`가 부르는 `_sync_solvent_ui`가 모델 상태에 맞춤 |
 | Offset | `apply_offset` | `wl_offset` → `rebuild` |
-| 컬러맵, Log color | `_recolor` | 화면만 |
+| 컬러맵, Log color, Z min / Z max | `_recolor` (Filled contour이면 `redraw`) | 화면만 |
+| Style, Levels | `_on_style` → `redraw` (`draw_map`) | 화면과 Save map image |
 | 맵 위 마우스 이동·클릭 | `on_motion`, `on_release`, `_toggle_pin` | `cursor`, `pinned` |
 | 맵 드래그, 우클릭 | `on_press`, `on_release`, `reset_view` | `view` (확대 영역) |
 | 컬러바 드래그, 우클릭 | `on_press`, `on_release`, `reset_contrast` | `clim` (대비 범위) |
