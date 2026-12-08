@@ -22,7 +22,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGE = "tcspc_analysis"
 NEWEST = os.environ.get("TCSPC_VERSION", "1.5")
-MODULES = ["version", "paths", "phu", "util", "fitting", "scatter", "scatter_fft", "model", "theme", "ui", "pins", "map_style",
+MODULES = ["version", "paths", "phu", "util", "fitting", "scatter", "scatter_fft", "scatter_lfft", "model", "theme", "ui", "pins", "map_style",
            "opju_builder", "opju_export", "flim",
            "dialogs.common", "dialogs.crop_view", "dialogs.crop_slice", "dialogs.crop_solvent",
            "dialogs.crop", "dialogs.mask", "dialogs.kinetics",

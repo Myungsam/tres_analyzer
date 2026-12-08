@@ -29,7 +29,9 @@ Each band is labelled (``band_kind``) Rayleigh, Raman, or instrument - a
 line on the laser's blue side or beyond any solvent vibration, such as a
 ghost of the spectrograph; ``known_raman_lines`` and ``excitation_check``
 confirm a label from the solvent's listed lines and from its entries at
-other excitations. scatter_fft.py finds the bands without a lifetime model.
+other excitations. scatter_fft.py finds the bands without a lifetime model;
+scatter_lfft.py measures their time shapes along the wavelength axis, and a
+band may carry such a measured shape in place of the IRF's (band_profile).
 
 Nothing here touches Tk. Time is in ps of record time (not shifted by t0),
 wavelengths in nm as on the map's axis.
@@ -159,6 +161,20 @@ def band_time(t_edges, t_ps, width_ps, profile=None):
     return np.diff(c)
 
 
+def band_profile(t_edges, band, profile=None):
+    """The time profile of ``band`` (share of its counts in each bin between
+    ``t_edges``): its measured time shape when it has one - ``time_dt`` (bin
+    edges in ps from the band's t_ps) and ``time_w`` (each bin's share), see
+    scatter_lfft - rebinned through its running sum, else band_time."""
+    if band.get("time_w"):
+        dt = np.asarray(band["time_dt"], float)
+        cum = np.concatenate(([0.0], np.cumsum(np.asarray(band["time_w"], float))))
+        c = np.interp(np.asarray(t_edges, float) - band["t_ps"], dt, cum,
+                      left=0.0, right=cum[-1])
+        return np.diff(c)
+    return band_time(t_edges, band["t_ps"], band["width_ps"], profile)
+
+
 def scatter_map(bands, wls, t_edges, profile=None):
     """The scatter of ``bands`` on a (len(wls) x len(t_edges)-1) grid.
 
@@ -167,8 +183,7 @@ def scatter_map(bands, wls, t_edges, profile=None):
     wls = np.asarray(wls, float)
     out = np.zeros((wls.size, len(t_edges) - 1))
     for b in bands:
-        out += b["amp"] * np.outer(band_line(wls, b),
-                                   band_time(t_edges, b["t_ps"], b["width_ps"], profile))
+        out += b["amp"] * np.outer(band_line(wls, b), band_profile(t_edges, b, profile))
     return out
 
 
@@ -602,7 +617,7 @@ def fit_scatter(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, bands, *,
         C = _emission_basis(t_edges, cur_taus, has_inf, irf_peak_ps, irf_fwhm_ps, profile)
         m = C.shape[1]
         G = np.column_stack([band_line(wr, b) for b in bands])
-        g = np.vstack([band_time(t_edges, b["t_ps"], b["width_ps"], profile) for b in bands])
+        g = np.vstack([band_profile(t_edges, b, profile) for b in bands])
         if Wt is None:
             # one projection for every curve: the emission basis is shared
             if m:
