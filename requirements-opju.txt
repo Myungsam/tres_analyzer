@@ -1,9 +1,8 @@
 # The ".opju" (OriginLab) export of TCSPC_analysis. Optional: the program runs
-# without these and CSV export is unaffected. TCSPC_analysis.bat installs them
+# without it and CSV export is unaffected. TCSPC_analysis.bat installs it
 # after requirements.txt and only prints a note if that fails.
-# They drive Origin over COM, so writing .opju also needs OriginLab Origin
-# installed on the PC.
+# It drives Origin over COM (as TA_Analyzer does), so writing .opju also needs
+# OriginLab Origin (2018 or later) installed on the PC.
 --only-binary=:all:
 
-pywin32>=305
-originpro>=1.1.3
+comtypes>=1.2

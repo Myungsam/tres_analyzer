@@ -34,7 +34,7 @@ check("holders() lists where a name lives",
       and P.holders("fit_single_trace") == ["fitting", "dialogs.kinetics"]
       and P.holders("TRESViewer") == ["viewer", "app"]
       and P.holders("program_dir") == ["paths", "app"]       # D-28 (1.6): the window icon is found there
-      and P.holders("user_dir") == ["paths", "scatter", "viewer_export", "freezelog"], str(P.holders("user_dir")))
+      and P.holders("user_dir") == ["paths", "scatter", "opju_builder", "viewer_export", "freezelog"], str(P.holders("user_dir")))
 
 real = P.read_phu
 marker = object()
@@ -66,8 +66,8 @@ for bad in ("no_such_name_anywhere",):
         ok_set = True
     check("an unknown name raises on read and on assignment (no silent new attribute)", ok_get and ok_set)
 
-check("__file__ points into the package, sources() lists its 25 module files",
-      P.__file__.endswith(os.path.join("tcspc_analysis", "__init__.py")) and len(P.sources()) == 25
+check("__file__ points into the package, sources() lists its 29 module files",
+      P.__file__.endswith(os.path.join("tcspc_analysis", "__init__.py")) and len(P.sources()) == 29
       and all(os.path.exists(s) for s in P.sources()))
 
 # a copy in another folder loads beside the original, as its own set of modules

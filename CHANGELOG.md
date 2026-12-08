@@ -8,6 +8,9 @@
 
 - Scatter 창(<b>Scatter...</b>): 용매의 Rayleigh·Raman 산란을 Gaussian 밴드 × 측정 IRF 모양(시간 폭은 IRF FWHM ±10 %)으로 시료 발광과 함께 전역 피팅하고 지도에서 뺌. 순수 용매의 피팅 결과(중심, Raman shift, FWHM, IRF 대비 시간 위치·폭, 상대 진폭)를 용매별 데이터베이스(`solvent_scatter_db.json`)에 저장하고, 시료에서 불러와 진폭만 새로 맞춰 뺌.
 - 본 화면 Solvent 묶음에 **Remove scatter** 체크박스. 켜면 산란을 뺀 뒤 배경을 뺌. 처리 조건 줄에 뺀 밴드의 파장을 적음.
+- 그림 아래 **Pin** 줄: 지도를 클릭하면 그 파장이 λ 칸에 들어가고, **Pin**이 λ ± Band width/2 안의 측정 곡선을 평균한 감쇠를 Decay 그림에 이름표와 함께 고정. **All of pin removed**로 모두 지움. solvent를 불러와 있으면 같은 밴드의 solvent 감쇠가 늘 함께 나옴.
+- 내보내기를 바꿈: **Export data...**와 CSV / .opju 체크 대신 **Export TRES CSV**(`_TRESmap`, `_steadystate`, 이전과 같은 파일), **Export pins CSV**(`_pinned_decays`, 새 파일), **Export OPJU...**. EADS·DADS는 Global analysis 창의 Export results가 CSV로 쓰면서 `.opju`용으로도 임시 저장함(본 화면에 따로 EADS 버튼 없음). CSV와 `.opju` 저장 창은 Open file로 연 데이터의 폴더에서 열림. `.opju`의 그래프는 `Data\data_format.opju`가 있으면 그 모양을 따름(데이터 구성은 그대로): TRES map은 Graph1, decay와 EADS는 Graph2처럼 한 그래프의 위·아래 층, DADS는 따로. 축 범위·색 단계·제목은 데이터에 맞춤, 색 막대 제목은 Counts. 화면 map의 Display 묶음에 Style(Heatmap / Filled contour), Levels, Z min / Z max를 추가하고 컬러맵에 jet, hot, cool을 더함(TA_Analyzer_rev5 참고).
+- `.opju`: TA_Analyzer_rev5와 같은 방식으로, 내보낸 CSV를 임시 저장했다가 opju dataset info 창의 Save로 Origin(COM, `comtypes`)이 새 프로젝트를 만듦. Book1의 시트 이름이 `이름_TRESmap` 같은 형식에서 TRES_map, Steady_state, Decays, EADS, DADS(, Kinetics_fit)로 바뀌고, 시트마다 그래프가 생김. 있는 `.opju`에 더하는 기능은 없어짐. originpro / pywin32 대신 comtypes가 필요.
 
 ## 1.7에서 달라진 것
 

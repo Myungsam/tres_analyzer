@@ -190,8 +190,8 @@ if section("C-21"):
           len(seen) == 6 and all(a is b for a, b in zip(got, want)),
           str([(s[0], s[1], None if s[2] is None else str(s[2])) for s in seen]))
     seen.clear()
-    app.var_out_csv.set(False); app.var_out_opju.set(False)
-    app.export_data()
+    app.pins = []
+    app.export_pins_csv()                         # (1.8: "No pins" - was Export data with no output ticked)
     app.model, keep = None, app.model
     app.open_kinetics(); app.save_map_image()
     app.model = keep
@@ -428,7 +428,7 @@ if section("C-22"):
           and "curves)" in k.txt.get("1.0", "end"), k.txt.get("1.0", "2.end"))
     app.model, keep = None, app.model
     boxes.clear()
-    app.open_crop(); app.save_map_image(); app.export_data()
+    app.open_crop(); app.save_map_image(); app.export_tres_csv()
     app.model = keep
     check("with no file every box has the same title", [b[1] for b in boxes] == ["No file loaded"] * 3, str(boxes))
     # what is written into files keeps its words (exports are compared byte for byte with 1.4)

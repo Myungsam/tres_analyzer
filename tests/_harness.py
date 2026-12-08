@@ -45,9 +45,30 @@ def check(name, ok, detail=""):
         fails.append(name)
 
 
+# Review items about a feature that 1.8 replaced: "Export data..." with its CSV / .opju tickboxes and
+# the originpro writer gave way to one CSV export per dataset, each staged for "Export OPJU..."
+# (a new Origin project built over COM, as in TA_Analyzer_rev5). test_pins.py checks the new exports.
+RETIRED = {
+    "B-8": "Export data... and its overwrite question (now export_tres_csv; PIN-4)",
+    "B-11": "Export data... half written / .opju failure (the .opju is built from staged CSVs now)",
+    "A-12": "the originpro writer (_origin_sheet, _opju_write_tabs) - removed in 1.8",
+    "B-23": "the originpro writer (_opju_write_tabs) - removed in 1.8",
+    "S-2": "the originpro install hint - removed in 1.8",
+    "B-9": "the .opju export on the main thread (now a worker thread in the opju dataset info window)",
+    "B-19": "Export data... names with the CSV / .opju tickboxes - removed in 1.8",
+    "Q-2": "the originpro steady-state sheet (_origin_fill_steady) - removed in 1.8",
+    "B-20": "Export data... names with the CSV / .opju tickboxes - removed in 1.8",
+    "D-27": "the originpro writer (_write_opju, worksheet fill functions) - removed in 1.8",
+    "FC-4": "the originpro writer (_origin_put) - removed in 1.8",
+}
+
+
 def section(item):
     """True when the checks of review item ``item`` are to run."""
     go = not ONLY or item in ONLY
+    if go and item in RETIRED:
+        print(f"SKIP {item}: retired in 1.8 - {RETIRED[item]}")
+        go = False
     _current[0] = item if go else ""
     if go:
         ran.append(item)

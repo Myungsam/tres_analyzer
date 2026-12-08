@@ -9,7 +9,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 이 문서는 프로그램의 구성 요소와 그 사이의 데이터 흐름을 설명한다. 모든 다이어그램 아래에는 같은 내용을 표로 다시 적었다.
 
-- 대상: `tcspc_analysis/` 패키지 (파일 28개, 9,139줄)
+- 대상: `tcspc_analysis/` 패키지 (파일 32개, 10,144줄)
 - 실행: 프로젝트 폴더에서 `python -m tcspc_analysis [file.phu]`, 또는 같은 일을 하는 스크립트 `run_tcspc_analysis.py`
 - GUI: Tkinter(ttk) + matplotlib(TkAgg 백엔드)
 
@@ -25,26 +25,30 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `paths.py` | 37 | 프로그램이 놓인 폴더(exe의 폴더, 또는 패키지의 부모 폴더)와 프로그램이 스스로 쓰는 폴더 찾기 | `program_dir`, `user_dir` |
 | `phu.py` | 171 | `.phu` 리더: PQHISTO 태그 헤더와 히스토그램 블록 파싱 | `read_phu` |
 | `util.py` | 102 | 헬퍼: 파장 → RGB 변환, 피크/FWHM 계산 | `wavelength_to_rgb`, `fwhm_of`, `short_name` |
-| `origin.py` | 102 | Origin 쓰기: 워크북·워크시트 찾기와 채우기 | `_origin_book1`, `_origin_sheet`, `_origin_fill_tres`, `_origin_fill_steady`, `_origin_fill_table` |
 | `fitting.py` | 851 | 피팅 커널: IRF 컨볼루션 지수 모델, 단일 곡선 피팅, 전역 피팅, EADS 변환 | `exp_irf_conv`, `stretched_irf_conv`, `build_ga_basis`, `fit_single_trace`, `fit_global_analysis`, `compute_eads_from_dads` |
 | `scatter.py` | 624 | 용매 산란(Rayleigh, Raman) 모델: Gaussian 선 모양 × 측정 IRF(또는 Gaussian) 시간 모양의 밴드, 시료 발광과 함께 맞추는 전역 피팅, 밴드 지도, 용매 데이터베이스(JSON) | `fit_scatter`, `detect_bands`, `scatter_map`, `IRFProfile`, `irf_profile_of`, `SolventDB`, `entry_from_fit`, `bands_from_entry` |
+| `map_style.py` | 42 | 지도를 그리는 방식: Display 묶음의 컬러맵·스타일 목록(TA_Analyzer_rev5처럼 Heatmap / Filled contour와 Levels), 창과 저장 이미지가 함께 쓰는 그리기 | `CMAPS`, `STYLES`, `DEFAULT_LEVELS`, `contour_levels`, `draw_map` |
+| `pins.py` | 115 | 고정한 decay: 중심 파장 ± 밴드 폭/2 안에 있는 측정 곡선의 평균, 같은 밴드의 용매 decay, 내보낼 표 | `band_indices`, `band_label`, `sample_decay`, `solvent_decay`, `solvent_matrix`, `decay_table`, `pin_name` |
+| `opju_builder.py` | 554 | Origin 프로젝트 만들기: 설치된 Origin을 COM(`comtypes`)으로 띄워 임시 저장한 CSV마다 Book1 시트와 그래프를 만들고 저장 (TA_Analyzer_rev5의 `ta_opju_builder.py` 방식) | `build`, `Origin`, `running_origin`, `load_comtypes`, `read_csv`, `make_graph`, `prepare_templates` |
 | `model.py` | 447 | 모델: TRES 데이터의 리비닝, 자르기, solvent 차감, 마스크, 산란 제거, 배경 제거. solvent 파일 호환성 검사, 지도의 파장 축 배치 | `TRESModel`, `solvent_mismatch`, `wavelength_grid`, `BG_WINDOW_PS` |
 | `theme.py` | 238 | 색상 상수(버튼 역할 색 포함), 이름 붙인 글꼴, ttk 테마와 역할별 버튼 스타일, 그림 축 꾸미기, 화면 배율 처리 | `apply_theme`, `shade_wl_masks`, `style_plot_ax`, `preview_norm_cmap`, `dpi_aware`, `ui_scale`, `px`, `scaled_geometry`, `ROLES`, `UI_FONT`, `FIXED_FONT` |
-| `ui.py` | 234 | 창들이 함께 쓰는 위젯 조각: 역할 색 버튼, 제목 있는 묶음, 화살표로 값을 바꾸는 숫자 칸, 그림 도구 막대, `.opju`에 따라 색이 바뀌는 내보내기 버튼 | `button`, `group`, `spin`, `NavToolbar`, `attach_toolbar`, `ExportButtons` |
+| `ui.py` | 202 | 창들이 함께 쓰는 위젯 조각: 역할 색 버튼, 제목 있는 묶음, 화살표로 값을 바꾸는 숫자 칸, 그림 도구 막대 | `button`, `group`, `spin`, `NavToolbar`, `attach_toolbar` |
 | `flim.py` | 566 | FLIM PTU 처리(T3 레코드 읽기, 픽셀별 감쇠 큐브, 이미지 계산, GPU 감지)와 FLIM 탭 화면 | `load_ptu_records`, `process_records_cpu`, `process_records_gpu`, `compute_intensity`, `compute_lifetime_map`, `detect_gpu`, `start_gpu_detection`, `FLIMViewer` |
 | `dialogs/__init__.py` | 0 | (비어 있음) | — |
-| `dialogs/common.py` | 523 | 팝업 창의 공통 기반, 두 피팅 창의 공통 기반, 성분 표 위젯, 피팅 결과 CSV 쓰기 | `ComponentTable`, `_AnalysisDialog`, `_FitDialog`, `write_fit_csv` |
+| `opju_export.py` | 314 | `.opju` 내보내기의 임시 저장(CSV 내보내기마다 사본을 둠)과 opju dataset info 창(저장 / 취소, 워커 스레드에서 `build`) | `OpjuStaging`, `OpjuDatasetDialog`, `SLOTS`, `stage` |
+| `dialogs/common.py` | 520 | 팝업 창의 공통 기반, 두 피팅 창의 공통 기반, 성분 표 위젯, 피팅 결과 CSV 쓰기 | `ComponentTable`, `_AnalysisDialog`, `_FitDialog`, `write_fit_csv` |
 | `dialogs/crop_view.py` | 158 | Crop 창의 일부: 지도의 확대·이동, 색 척도, 시간 척도 | `_CropView` |
 | `dialogs/crop_slice.py` | 85 | Crop 창의 일부: 마우스 위치의 시각별 스펙트럼(보관한 그림 위에 얹어 그림) | `_CropSlice` |
 | `dialogs/crop_solvent.py` | 109 | Crop 창의 일부: solvent 파일과 scale | `_CropSolvent` |
 | `dialogs/crop.py` | 629 | Crop 창 (범위 선택, solvent 차감 미리보기, Apply). 위 세 모듈의 클래스를 물려받음 | `CropDialog` |
 | `dialogs/mask.py` | 172 | Mask 창 | `MaskDialog` |
-| `dialogs/kinetics.py` | 418 | Kinetics 창 | `KineticsDialog` |
-| `dialogs/global_analysis.py` | 539 | Global analysis 창 | `GlobalAnalysisDialog` |
+| `dialogs/kinetics.py` | 411 | Kinetics 창 | `KineticsDialog` |
+| `dialogs/global_analysis.py` | 533 | Global analysis 창 | `GlobalAnalysisDialog` |
 | `dialogs/scatter.py` | 596 | Scatter 창: 밴드 찾기·불러오기, 산란 피팅, 지도에서 빼기, 용매 데이터베이스 저장·삭제 | `ScatterDialog`, `BandTable` |
-| `viewer_figure.py` | 827 | TRES 탭의 일부: 그림(지도, decay, spectrum, steady state, 컬러바)을 그리는 일과 마우스 조작(커서, 고정, 확대 사각형) | `_MapFigure` |
-| `viewer_export.py` | 614 | TRES 탭의 일부: 지도 그림, 지도·steady-state CSV, Origin 프로젝트 쓰기, 피팅 창의 내보내기가 거치는 경로 | `_Export`, `CSV_NUMBER` |
-| `viewer.py` | 637 | TRES 탭: 설정 줄, 파일 열기, 설정 적용, 팝업 창 관리. 위 두 모듈의 클래스를 물려받음 | `TRESViewer` |
+| `viewer_figure.py` | 919 | TRES 탭의 일부: 그림(지도, decay, spectrum, steady state, 컬러바)을 그리는 일과 마우스 조작(커서, 고정, 확대 사각형) | `_MapFigure` |
+| `viewer_export.py` | 466 | TRES 탭의 일부: 지도 그림, TRES·pin CSV(각각 `.opju`용으로 임시 저장), 저장 창의 시작 폴더(`_save_dir`), 피팅 창의 내보내기가 거치는 경로, opju dataset info 창 열기 | `_Export`, `CSV_NUMBER` |
+| `viewer_pins.py` | 200 | TRES 탭의 일부: 그림 아래의 Pin 줄(Pin, All of pin removed, λ·밴드 폭 칸)과 Decay 패널의 고정한 decay·용매 decay, 지도 위의 밴드 표시 | `_Pins` |
+| `viewer.py` | 623 | TRES 탭: 설정 줄, 파일 열기, 설정 적용, 팝업 창 관리. 위 세 모듈의 클래스를 물려받음 | `TRESViewer` |
 | `freezelog.py` | 216 | 멈춤 기록 | `FreezeLog` |
 | `app.py` | 84 | 창과 탭을 만들고 이벤트 루프 시작 | `main` |
 
@@ -52,7 +56,8 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 | 모듈 | 가져다 쓰는 모듈 |
 |---|---|
-| `version.py`, `paths.py`, `phu.py`, `util.py`, `origin.py`, `fitting.py`, `theme.py` | (패키지의 다른 모듈을 쓰지 않음) |
+| `version.py`, `paths.py`, `phu.py`, `util.py`, `fitting.py`, `theme.py`, `pins.py`, `map_style.py` | (패키지의 다른 모듈을 쓰지 않음) |
+| `opju_builder.py` | `paths.py` |
 | `scatter.py` | `fitting.py`, `paths.py` |
 | `model.py` | `util.py`, `scatter.py` |
 | `ui.py` | `theme.py` |
@@ -63,12 +68,14 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `dialogs/crop_solvent.py` | `phu.py`, `util.py`, `model.py` |
 | `dialogs/crop.py` | `model.py`, `theme.py`, `ui.py`, `dialogs/common.py`, `dialogs/crop_view.py`, `dialogs/crop_slice.py`, `dialogs/crop_solvent.py` |
 | `dialogs/mask.py` | `theme.py`, `ui.py`, `dialogs/common.py` |
-| `dialogs/kinetics.py` | `origin.py`, `fitting.py`, `theme.py`, `ui.py`, `dialogs/common.py` |
-| `dialogs/global_analysis.py` | `origin.py`, `fitting.py`, `model.py`, `theme.py`, `ui.py`, `dialogs/common.py` |
+| `dialogs/kinetics.py` | `fitting.py`, `theme.py`, `ui.py`, `dialogs/common.py` |
+| `dialogs/global_analysis.py` | `fitting.py`, `model.py`, `theme.py`, `ui.py`, `dialogs/common.py` |
 | `dialogs/scatter.py` | `scatter.py`, `theme.py`, `ui.py`, `dialogs/common.py` |
-| `viewer_figure.py` | `util.py`, `theme.py`, `ui.py` |
-| `viewer_export.py` | `paths.py`, `origin.py`, `model.py`, `theme.py` |
-| `viewer.py` | `phu.py`, `util.py`, `model.py`, `theme.py`, `ui.py`, `viewer_figure.py`, `viewer_export.py`, `dialogs/crop.py`, `dialogs/mask.py`, `dialogs/kinetics.py`, `dialogs/global_analysis.py`, `dialogs/scatter.py` |
+| `opju_export.py` | `opju_builder.py`, `theme.py`, `ui.py` |
+| `viewer_figure.py` | `map_style.py`, `util.py`, `theme.py`, `ui.py` |
+| `viewer_pins.py` | `pins.py`, `theme.py`, `ui.py` |
+| `viewer_export.py` | `paths.py`, `map_style.py`, `model.py`, `theme.py`, `pins.py`, `opju_export.py` |
+| `viewer.py` | `phu.py`, `util.py`, `model.py`, `theme.py`, `ui.py`, `opju_export.py`, `viewer_figure.py`, `viewer_export.py`, `viewer_pins.py`, `dialogs/crop.py`, `dialogs/mask.py`, `dialogs/kinetics.py`, `dialogs/global_analysis.py`, `dialogs/scatter.py` |
 | `freezelog.py` | `version.py`, `paths.py` |
 | `app.py` | `version.py`, `paths.py`, `theme.py`, `flim.py`, `viewer.py`, `freezelog.py` |
 
@@ -95,7 +102,7 @@ flowchart TD
         RD["read_phu"]
         FIT["피팅 커널"]
         PTU["FLIM PTU 처리"]
-        ORG["Origin 쓰기"]
+        ORG["opju_builder"]
     end
     main --> TV
     main --> FV
@@ -106,7 +113,6 @@ flowchart TD
     DLG --> TV
     DLG --> RD
     DLG --> FIT
-    DLG --> ORG
     TV --> ORG
     FV --> PTU
 ```
@@ -114,11 +120,11 @@ flowchart TD
 | 계층 | 구성 요소 | 책임 | 사용하는 대상 |
 |---|---|---|---|
 | 애플리케이션 | `main`, `FreezeLog` | Tk 창, 테마, 탭 두 개 생성. 주 루프가 멈춘 위치와 콜백 예외를 로그 파일에 기록 | `TRESViewer`, `FLIMViewer`, `apply_theme` |
-| 화면 | `TRESViewer` | TRES 탭의 위젯, 그림, 마우스 이벤트, 내보내기 | `TRESModel`, `read_phu`, Origin 쓰기 함수, 다이얼로그 |
+| 화면 | `TRESViewer` | TRES 탭의 위젯, 그림, 마우스 이벤트, 내보내기 | `TRESModel`, `read_phu`, `OpjuDatasetDialog`(→ `build`), 다이얼로그 |
 | 화면 | `FLIMViewer` | FLIM 탭의 위젯, 그림, 워커 스레드 관리 | FLIM PTU 처리 함수 |
-| 화면 | `CropDialog`, `MaskDialog`, `KineticsDialog`, `GlobalAnalysisDialog` | 전처리·분석 팝업 창 | `TRESModel`, 피팅 커널, `read_phu`와 `solvent_mismatch`(solvent 파일 열기), `TRESViewer`의 `redraw`와 내보내기 메서드, Origin 쓰기 함수(`_origin_fill_table`) |
+| 화면 | `CropDialog`, `MaskDialog`, `KineticsDialog`, `GlobalAnalysisDialog` | 전처리·분석 팝업 창 | `TRESModel`, 피팅 커널, `read_phu`와 `solvent_mismatch`(solvent 파일 열기), `TRESViewer`의 `redraw`와 내보내기 메서드 |
 | 모델 | `TRESModel` | 원본 배열에서 표시용 행렬을 만들어 모든 패널에 제공 | `read_phu`가 돌려준 dict, `fwhm_of` |
-| 계산·입출력 | `read_phu`, 피팅 커널, FLIM PTU 처리, Origin 쓰기 | 파일 파싱, 수치 계산, 외부 프로그램 출력 | numpy, scipy, tensorflow, originpro |
+| 계산·입출력 | `read_phu`, 피팅 커널, FLIM PTU 처리, `build` | 파일 파싱, 수치 계산, 외부 프로그램 출력 | numpy, scipy, tensorflow, comtypes |
 
 두 탭은 코드를 공유하지 않는다. 공통으로 쓰는 것은 색상 상수(`BG`, `PANEL`, `INK`, `ACCENT` 등)와 `apply_theme`가 설정한 ttk 스타일뿐이다.
 
@@ -148,7 +154,8 @@ classDiagram
         apply_params()
         redraw()
         update_cursor()
-        export_data()
+        pin_decay()
+        export_tres_csv()
         export_analysis()
     }
     class FLIMViewer {
@@ -333,7 +340,8 @@ solvent 차감은 4단계에서만 일어난다. solvent의 곡선은 샘플과 
 | Time end, Bin, IRF·t0·배경 체크박스, BG window | `apply_params` | 모델 설정 → `rebuild` |
 | Subtract solvent 체크박스 | `apply_params` | `solvent_sub` → `rebuild`. 체크박스와 라벨은 `redraw`가 부르는 `_sync_solvent_ui`가 모델 상태에 맞춤 |
 | Offset | `apply_offset` | `wl_offset` → `rebuild` |
-| 컬러맵, Log color | `_recolor` | 화면만 |
+| 컬러맵, Log color, Z min / Z max | `_recolor` (Filled contour이면 `redraw`) | 화면만 |
+| Style, Levels | `_on_style` → `redraw` (`draw_map`) | 화면과 Save map image |
 | 맵 위 마우스 이동·클릭 | `on_motion`, `on_release`, `_toggle_pin` | `cursor`, `pinned` |
 | 맵 드래그, 우클릭 | `on_press`, `on_release`, `reset_view` | `view` (확대 영역) |
 | 컬러바 드래그, 우클릭 | `on_press`, `on_release`, `reset_contrast` | `clim` (대비 범위) |
@@ -432,32 +440,45 @@ flowchart TD
 
 ### 4.6 내보내기
 
-모든 내보내기는 `TRESViewer`를 거친다. 분석 창은 자기 표를 쓰는 함수만 만들어 `export_analysis`에 넘긴다.
+모든 내보내기는 `TRESViewer`를 거친다. 분석 창은 자기 표를 쓰는 함수만 만들어 `export_analysis`에 넘긴다. CSV를 쓰는 내보내기는 모두 그 CSV의 사본을 `OpjuStaging`에 임시 저장하고(`stage`, 같은 항목은 마지막 것만), **Export OPJU...**가 여는 opju dataset info 창(`OpjuDatasetDialog`)이 그 사본으로 `.opju`를 새로 만든다. TA_Analyzer_rev5의 `ta_opju_export.py` / `ta_opju_builder.py`와 같은 과정이다. 다른 `.phu`를 열면 임시 저장은 비워진다. CSV와 `.opju` 저장 창은 Open file로 연 파일의 폴더에서 시작한다(`_save_dir`; 그 폴더가 없으면 `_default_data_dir`).
 
 ```mermaid
 flowchart LR
     B1["Save map image"] --> S1["save_map_image"]
-    B2["Export data"] --> S2["export_data"]
+    B2["Export TRES CSV"] --> S2["export_tres_csv"]
+    B5["Export pins CSV"] --> S5["export_pins_csv"]
     B3["Kinetics: Export results"] --> S3["export_analysis"]
     B4["Global: Export results"] --> S3
     S1 --> W1["_write_map_image"]
     S2 --> W2["_write_map_csv"]
     S2 --> W3["_write_steady_state_csv"]
-    S2 --> W4["_write_opju"]
+    S5 --> W4["_write_decays_csv"]
     S3 --> W5["다이얼로그가 넘긴 CSV 함수"]
-    S3 --> W6["_opju_write_tabs"]
-    W4 --> W6
-    W6 --> O["Origin 쓰기 함수"]
+    W2 --> ST["OpjuStaging"]
+    W3 --> ST
+    W4 --> ST
+    W5 --> ST
+    B7["Export OPJU"] --> D["OpjuDatasetDialog"]
+    ST --> D
+    D --> O["build"]
 ```
 
-| 버튼 | 진입 메서드 | 산출물 | 범위 |
+| 버튼 | 진입 메서드 | 산출물 | 임시 저장 항목 → opju 시트 |
 |---|---|---|---|
-| Save map image | `save_map_image` | PNG/PDF/SVG 한 장 | 현재 확대 영역 (`_export_region`) |
-| Export data | `export_data` | `{이름}_TRESmap.csv`, `{이름}_steadystate.csv`, `.opju` 탭 두 개 | 전체 레코드 (`_map_arrays_full`, `_steady_arrays`) |
-| Kinetics의 Export results | `KineticsDialog.export_results` → `export_analysis` | `{이름}_kinetics` | 피팅 구간 |
-| Global analysis의 Export results | `GlobalAnalysisDialog.export_results` → `export_analysis` | `{이름}_DADS`, `{이름}_EADS` | 피팅에 사용한 파장 |
+| Save map image | `save_map_image` | PNG/PDF/SVG 한 장 (현재 확대 영역, `_export_region`) | — |
+| Export TRES CSV | `export_tres_csv` | `{이름}_TRESmap.csv`, `{이름}_steadystate.csv` (전체 레코드, `_map_arrays_full`, `_steady_arrays`) | `TRES_map` → TRES_map, `steady_state` → Steady_state |
+| Export pins CSV | `export_pins_csv` | `{이름}_pinned_decays.csv`: 시간, 용매(불러와 있으면, 상자의 밴드), 고정한 decay, IRF (`decay_table`) | `pinned_decays` → Decays |
+| Kinetics의 Export results | `KineticsDialog.export_results` → `export_analysis` | `{이름}_kinetics.csv` | `kinetics_fit` → Kinetics_fit (있을 때만 만드는 시트) |
+| Global analysis의 Export results | `GlobalAnalysisDialog.export_results` → `export_analysis` | `{이름}_EADS.csv`, `{이름}_DADS.csv` (본 화면에는 EADS 버튼이 없음) | `EADS` → EADS, `DADS` → DADS |
+| Export OPJU... | `open_opju_window` → `OpjuDatasetDialog.save` → `build` | 새 `.opju`: Book1에 시트 다섯 개(+ Kinetics_fit), 데이터가 있는 시트마다 그래프 | — |
 
-출력 형식은 파일 바의 CSV, `.opju` 체크박스가 정하며 분석 창의 내보내기도 같은 체크박스를 따른다. `.opju` 쓰기는 `_opju_write_tabs` 한 곳에 모여 있다. 이 메서드는 (탭 이름, 채우기 함수) 목록을 받아 `_origin_book1`으로 워크북을, `_origin_sheet`로 워크시트를 얻은 뒤 전달받은 채우기 함수를 호출한다. 채우기 함수는 호출하는 쪽이 만든다: `_write_opju`는 `_origin_fill_tres`와 `_origin_fill_steady`를, 두 피팅 다이얼로그는 `_origin_fill_table`을 감싼 함수를 넘긴다. 처리 조건 한 줄(`_export_note`)이 이미지와 CSV 머리말에 함께 기록된다. solvent 차감이 켜져 있으면 이 줄에 solvent 파일 이름, 비율, 잘린 bin의 비율이 들어가고, 피팅 결과 CSV(`_kinetics`, `_DADS`, `_EADS`)의 머리말에도 같은 줄이 추가된다.
+`build`는 실행 중인 Origin이 있으면 시작하지 않는다(`running_origin`). Origin을 COM으로 새로 띄워 새 프로젝트에 시트를 만들고(`PutWorksheet`, NaN은 Origin의 결측값으로), 열 이름·단위·주석을 붙이고, 다시 읽어 CSV와 같은지 확인한 뒤 그래프를 만든다. 그래프 모양은 `Data\data_format.opju`가 있으면 그 파일을 따른다(데이터 구성은 그대로, 모양만; `style_project`, `Origin.style_templates`, `STYLE_GRAPHS`): 새 프로젝트를 만들기 전에 그 파일을 열어 Graph1(contour map)과 Graph2(위 decay, 아래 EADS)를 `template_saveas`로 임시 `.otpu`로 저장한다. TRES map은 Graph1 모양으로 그리고, 고정한 decay는 Graph2 모양의 그래프 1층에, EADS는 같은 그래프 2층에 그린다(`make_decay_eads_graph`). DADS는 따로 그래프를 만든다. 글꼴·색·팔레트·층 배치·log/linear는 템플릿 것을 쓰고, 축 범위·색 단계·축 제목은 이 데이터에 맞춘다(`layer -a`, `layer.cmap.updateScale()`, 색 막대 제목 Counts). 저장하지 못한 그래프가 있으면 로그와 저장 완료 창에 적고 아래 순서로 넘어간다. 그 밖의 그래프 모양은 `origin_templates/`의 `.otpu` 템플릿(`TRES_map`, `TRES_decays` 등)이 있으면 그것을, 없으면 Origin 기본 템플릿(지도는 contour, 나머지는 line)을 쓴다. 처리 조건 한 줄(`_export_note`)이 이미지와 CSV 머리말에 함께 기록된다. solvent 차감이 켜져 있으면 이 줄에 solvent 파일 이름, 비율, 잘린 bin의 비율이 들어가고, 피팅 결과 CSV(`_kinetics`, `_DADS`, `_EADS`)의 머리말에도 같은 줄이 추가된다.
+
+### 4.6.1 고정한 decay (Pin)
+
+그림 아래 줄의 λ 칸은 지도를 클릭해 고정하면 그 파장으로 채워지고(`set_pin_wavelength`), 직접 고칠 수도 있다. **Pin**(`pin_decay`)은 (λ, 밴드 폭)을 `pins` 목록에 더하고, **All of pin removed**(`clear_pins`)는 목록을 비운다. 그리는 곡선은 매번 현재 모델에서 계산하므로(`_draw_pins`) BIN, 배경, 마스크를 바꾸면 따라 바뀐다. OFFSET을 바꾸면 pin과 λ 칸이 함께 움직인다.
+
+평균하는 곡선은 `band_indices`가 고른다: 파장이 λ ± 밴드 폭/2 안에 있는 측정 곡선(경계 포함, 마스크한 곡선 제외). 측정 격자가 2 nm 간격의 짝수 파장이면 10 nm 밴드는 550 nm에서 546–554 nm(545, 555 nm는 측정되지 않음), 425 nm에서 420–430 nm가 된다. 안에 곡선이 없으면 가장 가까운 곡선 하나를 쓴다. 용매를 불러와 있으면 같은 밴드의 용매 decay(scale × 기록, 배경 구간의 평균을 뺀 것, `solvent_matrix`)가 늘 함께 그려지고 내보내지며, All of pin removed로 지워지지 않는다.
 
 ### 4.7 용매 산란 제거
 
@@ -576,7 +597,7 @@ sequenceDiagram
 | 파일 읽기 (Open 버튼) | `TRESViewer.load_async` | `read_phu` | 파일 경로 | 큐 없음. 스레드가 끝났는지를 확인 | `load_async` 안의 `poll`, 50 ms | 없음. 읽는 동안 Open, 내보내기, 그림 저장을 받지 않음 |
 | GPU 감지 | `start_gpu_detection` | `detect_gpu` | 없음 | 큐 없음. `_GPU_DONE` 이벤트로 완료 표시 | `FLIMViewer._poll_gpu`, 200 ms | 없음 |
 
-`.opju` 쓰기는 메인 스레드에서 바로 실행된다. 그동안 `_origin_busy`가 Export 버튼을 끄고 정보 줄에 진행 문구를 띄우며, 겹친 내보내기 요청은 받지 않는다. 명령줄 인자로 받은 파일과 `load`는 스레드 없이 바로 읽는다.
+`.opju` 쓰기는 opju dataset info 창의 워커 스레드에서 실행된다(`OpjuDatasetDialog._start`, 80 ms마다 `_poll`). 워커는 임시 저장의 사본(`snapshot`)만 읽으므로 그동안 새 파일을 열거나 다시 내보내도 된다. 도는 동안 창은 닫히지 않는다. 명령줄 인자로 받은 파일과 `load`는 스레드 없이 바로 읽는다.
 
 이와 별도로 `FreezeLog`가 감시 스레드 하나를 둔다. 메인 스레드는 `_beat`에서 0.5초마다 시각을 적고, 감시 스레드(`_watch`)는 그 시각이 `LIMIT_S`(5초) 넘게 갱신되지 않으면 `sys._current_frames`로 모든 스레드의 호출 스택을 읽어 로그에 쓴다. 감시 스레드는 Tk를 건드리지 않는다.
 
@@ -600,9 +621,9 @@ sequenceDiagram
 | tkinter | 필수 | 시작 시 | 모듈 최상단 | 모든 창과 위젯 |
 | scipy | 선택 | 첫 피팅 실행 시 | `_ensure_scipy`, `fit_scatter`, `detect_bands` | Kinetics, Global analysis, Scatter |
 | tensorflow | 선택 | FLIM 탭 생성 직후 백그라운드에서 | `detect_gpu` | FLIM GPU 가속 |
-| originpro, pywin32 | 선택 | `.opju` 쓰기 시 | `TRESViewer._opju_write_tabs` | `.opju` 내보내기 (Origin 설치 필요) |
+| comtypes | 선택 | `.opju` 저장 시 | `load_comtypes` | `.opju` 내보내기 (Origin 2018 이상 설치 필요) |
 
-표준 라이브러리는 `struct`(바이너리 파싱), `threading`과 `queue`(워커 스레드), `glob`과 `os`(파일 경로), `warnings`, `faulthandler`와 `traceback`(멈춤 기록)을 쓴다.
+표준 라이브러리는 `struct`(바이너리 파싱), `threading`과 `queue`(워커 스레드), `os`, `shutil`, `tempfile`, `csv`(파일 경로, `.opju`용 임시 저장), `subprocess`(실행 중인 Origin 확인), `warnings`, `faulthandler`와 `traceback`(멈춤 기록)을 쓴다.
 
 ## 8. 코드 출처
 
@@ -612,7 +633,7 @@ sequenceDiagram
 |---|---|---|
 | `FLIM_Post_Process/flim_viewer.py` | `flim.py` | T3 레코드 처리 함수와 `FLIMViewer` |
 | `TA_Analyzer_rev5/ta_core.py` | `fitting.py` | IRF 컨볼루션 모델, `fit_single_trace`, `fit_global_analysis`, `compute_eads_from_dads` |
-| `TRES_data_processing/csv_to_opju.py` | `origin.py` | Origin 워크북·워크시트 레이아웃 (Book1에 데이터셋마다 탭 하나) |
+| `TA_Analyzer_rev5/ta_opju_export.py`, `add_function/ta_opju_builder.py` | `opju_export.py`, `opju_builder.py` | CSV 임시 저장, opju dataset info 창, Origin COM으로 새 프로젝트 만들기(시트·라벨·결측값·검증·그래프) |
 
 ## 9. 진입점
 

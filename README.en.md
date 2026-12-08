@@ -82,7 +82,7 @@ The buttons run along the top: Open file, Crop and Mask, then the analysis windo
 5. **Offset:** how many nm to shift the wavelengths stored in the file (spectrograph calibration); press **Apply offset**. The default is −50 nm. The offset is always counted from the file's wavelengths (pressing twice does not shift twice).
 6. The middle is the **TRES map** (wavelength across, time up, colour = counts). Hovering shows the decay at that point (Decay, left) and the spectrum (Spectrum, below); a click pins it (click again to release). The lower left is the steady-state spectrum, the sum over all delays. Dragging on the map zooms in, a right-click zooms back out.
 
-**Colormap:** and **Log color** only change the colours. Dragging up or down on the colour bar on the right sets the contrast; **Auto contrast** or a right-click on the colour bar resets it.
+**Colormap:** and **Log color** only change the colours. **Style:** picks **Heatmap** (one cell per point) or **Filled contour** (filled bands, their number in **Levels:**), and **Z min:** / **Z max:** take the colour range typed in (as in TA_Analyzer). **Save map image...** uses the chosen style too. Dragging up or down on the colour bar on the right sets the contrast; **Auto contrast** or a right-click on the colour bar resets it.
 
 Every figure, here and in the other windows, has its own toolbar above it: **Home**, **Back**, **Forward**, **Pan**, **Zoom**, **Subplots** and **Save**. **Home** returns to the full view; **Reset zoom** does the same on all plots of the main window. While **Pan** or **Zoom** is on, the program's own mouse actions pause (on the main map the drag zoom, the click pin and the right-click reset, and the colour-bar drag), and the read-out under the mouse keeps working. Click the button again to turn it off. **Save** stores the whole figure; **Save map image...** only the map.
 
@@ -147,7 +147,7 @@ The left column holds the **Fit setup** group, the **Export** group and the repo
 3. **IRF (Gaussian)**: t₀ and FWHM of the IRF, taken as a Gaussian. The defaults are measured from the IRF curve and "fixed" is on; untick it to fit them too. **Stretched-IRF mode:** applies only to components with stretch on: numerical convolves them with the IRF numerically, skip does not convolve but leaves the delays under the IRF out of the fit.
 4. **Fit range (ps)**: the time range to fit. **Full** is the whole range.
 5. **Run fit** (green) starts the fit. It runs in the background, so the window stays usable, and **Stop** (red) ends it. **Reset** puts the settings back to the defaults. **Time scale:** is the time axis of the plots (Log / Linear).
-6. **Export results** in the **Export** group (blue, orange while `.opju` is ticked): writes the data, the fit and the residual. The format (CSV / .opju) is chosen with the ticks in the main window (see [7. Export](#7-export)).
+6. **Export results** in the **Export** group (blue): writes the data, the fit and the residual as CSV and stages it for the `.opju` (see [7. Export](#7-export)).
 7. The report: convergence, RMS, τ and amplitude (A) of each component. Anything to watch out for, such as a τ at the edge of its allowed range or amplitudes cancelling each other, is written here and in the status line.
 
 The example fits 520 nm with three components: RMS 75.9, τ 35.29, 270.1 and 3335 ps.
@@ -170,27 +170,24 @@ As in the Kinetics window, the left column holds the **Fit setup** group, the **
 
 The example fits with three components: RMS 36.94, τ 37.42, 315.72 and 5890 ps.
 
-**Export results** in the **Export** group writes the DADS and EADS.
+**Export results** in the **Export** group writes the EADS and DADS as CSV. Those CSVs are also staged for the Origin project, so **Export OPJU...** in the main window adds them to the `.opju`, also after the window was closed.
 
 ### 7. Export
 
-![Export buttons](docs/images/08_export.png)
+The export buttons are at the right of the top row. **Export TRES CSV**, **Export pins CSV** (blue) and the analysis windows' **Export results** each write CSV files and stage them for the Origin project; **Export OPJU...** (orange) builds a new `.opju` from what is staged. They replace **Export data...** and its CSV / .opju ticks of 1.7.
 
-1. **Export data...** (blue, orange while `.opju` is ticked) writes the TRES map and the steady-state spectrum together. The **CSV** and **.opju** ticks next to it choose the format; the same ticks are used by Export results in the Kinetics and Global-analysis windows. The map goes out over the whole processed range, whatever the zoom on screen.
-2. **Save map image...**, left of Export data, saves the map as it is on screen (zoom included) as PNG, PDF or SVG.
+**Pin: pinned decays.** In the row under the figure, **λ:** is the centre wavelength of the decay and **Band width:** the width (nm) it is averaged over. A click on the map puts its wavelength into λ:; the map position is approximate, so correct it in the box. The curves exist only on the spectrograph's grid (e.g. even wavelengths 2 nm apart after the −50 nm offset), so what is averaged is the curves inside λ ± width/2: 10 nm at 550 nm takes the 5 curves 546–554 nm (545 and 555 nm are not measured), at 425 nm the 6 curves 420–430 nm. The orange text beside the boxes says which; the map shades that band and marks each pin with a triangle on its top edge. A band too narrow to hold a curve takes the nearest one; masked curves are left out. **Pin** adds the decay to the Decay panel with its label (`550 nm (BW 10)`); **All of pin removed** clears them. While a solvent is loaded (Crop window) its decay over the same band (scaled, background subtracted, grey) is always shown and exported and is not removed.
 
-With CSV, a window asks for a name. The files below are written with suffixes added to that name (e.g. `sample_ex405nm`). The default folder is `Data` in the program folder when run from source, and `Documents\TCSPC_analysis\Data` for the executable.
+| Button | Files | Content | opju sheet |
+|---|---|---|---|
+| Export TRES CSV | `name_TRESmap.csv`, `name_steadystate.csv` | the whole map (delay in the first column, wavelength in the first row) and `wavelength_nm, counts_sum, counts_norm` | TRES_map (contour graph), Steady_state |
+| Export pins CSV | `name_pinned_decays.csv` | `time_ps`, the solvent (when loaded), one column per pin (`550 nm (BW 10)`), the IRF; the header lists each column's band and number of curves | Decays |
+| Global analysis Export results | `name_EADS.csv`, `name_DADS.csv` | wavelength, then one spectrum per component (τ in the column name) | EADS, DADS |
+| Kinetics Export results | `name_kinetics.csv` | `delay_ps, data, fit, residual` | Kinetics_fit (only when staged) |
 
-| File | From | Content |
-|---|---|---|
-| `name_TRESmap.csv` | main window, Export data... | the map: delay (ps) in the first column, wavelength (nm) in the first row; values are counts per bin (with the background and the solvent subtracted when Subtract background / Subtract solvent are on) |
-| `name_steadystate.csv` | main window, Export data... | `wavelength_nm, counts_sum, counts_norm`: the sum over all delays and the same divided by its peak |
-| `name_kinetics.csv` | Kinetics, Export results | `delay_ps, data, fit, residual` |
-| `name_DADS.csv`, `name_EADS.csv` | Global analysis, Export results | wavelength in the first column, then one spectrum per component (τ in the column name) |
+The save dialogs open in the folder of the file opened with **Open file**. Every CSV starts with `#` header lines: the source file and the settings. **Save map image...** saves the map as it is on screen (zoom included) as PNG, PDF or SVG.
 
-Every CSV starts with header lines beginning with `#`: the full path of the source file and the settings (bin, background window, offset, crop, mask, solvent and its scale). The map and steady-state files add the instrument and its serial number; the fit files add the fit result, the fit range and the parameters held fixed. To read past them use, for example, `pandas.read_csv(path, comment="#")`.
-
-With **.opju**, a window asks for an Origin project. Picking an existing `.opju` adds to it; typing a new name creates one. The data goes into `Book1` of the project as the sheets `name_TRESmap` and `name_steadystate` (the fit results as `name_kinetics`, `name_DADS`, `name_EADS`). This works only on a **PC with OriginLab Origin installed**; without Origin, export as CSV.
+**Export OPJU...** works as in TA_Analyzer: the **opju dataset info** window lists what is staged per sheet; **Save** asks for a file name, starts the installed Origin hidden and writes a new project with the sheets in `Book1` and a graph for each sheet that holds data. **Cancel** closes the window and keeps the staging. Opening another `.phu` clears it. This needs **OriginLab Origin (2018 or later)** and the `comtypes` package, and Origin must not be running. Graph templates (`.otpu`) saved in Origin as `TRES_map.otpu`, `TRES_steady_state.otpu`, `TRES_decays.otpu`, `TRES_EADS.otpu`, `TRES_DADS.otpu`, `TRES_kinetics_fit.otpu` in `tcspc_analysis\origin_templates\` are used when present; otherwise Origin's own contour / line templates. When `Data\data_format.opju` (program folder) is there, the graphs follow its look while the sheets and data stay as they are: the TRES map is drawn in the style of its Graph1 (contour map), the pinned decays and the EADS go into one graph styled like its Graph2 (decays in the top layer, EADS in the bottom one), and the DADS get a graph of their own. Fonts, colours, palette, layer layout and log axes come from that file; axis ranges, colour levels and titles are set for the exported data (colour scale title: Counts). If a graph cannot be taken from it, the save message says why and the templates above are used.
 
 ## Mouse and keys
 
@@ -237,7 +234,7 @@ The default background window changed: 1.6 used the first 100 ps of the record, 
 Since 1.6 the program handles the Windows display scale (125 %, 150 %) itself. If there is a problem, set the environment variable `TCSPC_DPI_AWARE=0` before starting; how is in the Troubleshooting section of [SETUP.md](SETUP.md).
 
 **The `.opju` export fails.**
-Origin has to be installed. While Origin starts, the window may not respond for a moment. On a PC without Origin, export as CSV.
+Origin (2018 or later) has to be installed, and it must not be running when you press Save. The log at the bottom of the opju dataset info window shows the step that failed. On a PC without Origin, export as CSV.
 
 ## Glossary
 

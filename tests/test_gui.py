@@ -407,7 +407,6 @@ if have_scipy:
     kd.var_n.set("1"); kd.table.set_n(1); kd.run_fit(); wait_fit(kd)
     check("Kinetics fit runs on the subtracted data", kd._last is not None,
           str([b[2] for b in boxes if b[0] != "showinfo"]))
-    app.var_out_csv.set(True); app.var_out_opju.set(False)
     next_save["path"] = os.path.join(OUT_DIR, "t_fit.csv")
     kd.export_results(); pump(0.1)
     kin_csv = os.path.join(OUT_DIR, "t_fit_kinetics.csv")

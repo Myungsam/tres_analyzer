@@ -407,19 +407,13 @@ if section("UI-1"):
     for name in ("Crop", "Mask"):
         roles = {style(w) for w in walk(d[name].win) if isinstance(w, ttk.Button)}
         check(f"{name}: all buttons grey", roles == {""}, str(roles))
-    exports = [app.btn_export, d["Kinetics"].btn_export, d["Global"].btn_export]
-    app.var_out_opju.set(True); pump(0.05)
-    check(".opju ticked: Export data and both Export results orange",
-          [style(b) for b in exports] == ["Opju.TButton"] * 3 and style(button_of(top, "Save map image...")) == "Export.TButton",
+    # 1.8: the CSV exports are blue, Export OPJU... orange (the .opju tickbox is gone)
+    exports = [app.btn_export_tres, app.btn_export_pins,
+               d["Kinetics"].btn_export, d["Global"].btn_export]
+    check("CSV exports blue, Export OPJU... orange",
+          [style(b) for b in exports] == ["Export.TButton"] * 4 and style(app.btn_export_opju) == "Opju.TButton"
+          and style(button_of(top, "Save map image...")) == "Export.TButton",
           str([style(b) for b in exports]))
-    d["Kinetics"]._on_close(); pump(0.1)
-    app.var_out_opju.set(False); pump(0.05)
-    app.var_out_opju.set(True); pump(0.05)
-    check("... after the Kinetics window is closed, the tick still works and raises nothing",
-          style(app.btn_export) == "Opju.TButton" and style(d["Global"].btn_export) == "Opju.TButton"
-          and not cb_errors, str(cb_errors[-1:]))
-    app.var_out_opju.set(False); pump(0.05)
-    check(".opju off: blue again", style(app.btn_export) == style(d["Global"].btn_export) == "Export.TButton")
     app._close_dialogs()
     top.destroy()
 
@@ -779,6 +773,8 @@ if section("UI-8"):
     report = []
     for name in old_inv:
         lost, lost_bind, added = ui_inventory.compare(old_inv[name], new_inv[name])
+        # 1.8 replaced "Export data..." and its CSV / .opju tickboxes on purpose (see test_pins.py)
+        lost = [x for x in lost if not any(k in x for k in ("export_data", "var_out_csv", "var_out_opju"))]
         kept = len(old_inv[name]) - len(lost)
         report.append(f"{name}: 1.6 {len(old_inv[name])} controls, 1.7 {len(new_inv[name])}; kept {kept}, "
                       f"lost {len(lost)}, binding problems {len(lost_bind)}, new {len(added)}")

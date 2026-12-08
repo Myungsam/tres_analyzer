@@ -45,8 +45,8 @@ compiled copies of the `tcspc_analysis` modules are written there and no
 |------|----------|-----------|
 | `requirements-lock.txt` | the exact versions of numpy, scipy, matplotlib (and what they need) that the program was tested with | automatically, on first run |
 | `requirements.txt` | numpy, scipy, matplotlib (what the program needs to run) | instead of the lock file, if this Python has no wheel for a pinned version |
-| `requirements-opju-lock.txt` | the tested versions of pywin32, originpro, OriginExt (the `.opju` export) | after the core packages |
-| `requirements-opju.txt` | pywin32, originpro | instead of that lock file, if a pinned version is missing; if this fails too the launcher says so and the program still starts |
+| `requirements-opju-lock.txt` | the tested version of comtypes (the `.opju` export) | after the core packages |
+| `requirements-opju.txt` | comtypes | instead of that lock file, if a pinned version is missing; if this fails too the launcher says so and the program still starts |
 | `requirements-optional.txt` | tensorflow (FLIM GPU only) | manually, see below |
 
 `tkinter` ships with the standard python.org installer, so it is not listed.
@@ -61,7 +61,8 @@ numpy / scipy build before (fixed in 1.4.2), so change it only together with a
 run of the tests.
 
 > **`.opju` (Origin) export** also needs **OriginLab Origin** itself installed
-> on the PC: `pywin32` and `originpro` only drive Origin over COM.
+> (2018 or later) on the PC: `comtypes` only drives Origin over COM, and
+> Origin itself writes the project.
 > Without Origin the app still runs and CSV export is unaffected.
 
 ### Enabling the optional GPU feature
@@ -149,7 +150,9 @@ Nothing of yours is inside it:
   the same way (starting Origin for an `.opju` export easily takes longer
   than 5 seconds); such an entry names the export and is not a fault.
 - `.opju` export still needs OriginLab Origin installed on that PC; the
-  `originpro` / `pywin32` drivers are inside the build.
+  `comtypes` driver is inside the build. Graph templates in
+  `tcspc_analysis\origin_templates\` are not (add them with `--add-data`
+  if you made some).
 - FLIM GPU (TensorFlow) is not part of the frozen build; the FLIM tab runs on
   the CPU.
 
@@ -174,7 +177,7 @@ set "TK_LIBRARY=%BP%\tcl\tk8.6"
     --icon "%CD%\TCSPC_analysis.ico" --name TCSPC_analysis ^
     --workpath "%BUILD%\work" --specpath "%BUILD%" --distpath "%BUILD%\dist" ^
     --exclude-module tensorflow --exclude-module pandas ^
-    --collect-submodules originpro --collect-all OriginExt run_tcspc_analysis.py
+    --collect-submodules comtypes run_tcspc_analysis.py
 "%VENV%\Scripts\python" -B tools\third_party_notices.py "%BUILD%\dist\TCSPC_analysis"
 if not exist release mkdir release
 "%VENV%\Scripts\python" -c "import shutil;shutil.make_archive(r'release\TCSPC_analysis_1.7','zip',r'%BUILD%\dist','TCSPC_analysis')"
@@ -185,7 +188,7 @@ if not exist release mkdir release
 `tools\third_party_notices.py` puts `LICENSE` (this program, MIT) and
 `THIRD-PARTY-NOTICES.txt` next to the .exe before it is zipped. The build
 contains Python, Tcl/Tk, numpy, scipy, matplotlib and the libraries they use,
-pywin32, originpro and OriginExt; their licenses (BSD, PSF, MIT and similar)
+comtypes; their licenses (BSD, PSF, MIT and similar)
 ask for their notices to go along with a binary copy, and the script collects
 those notices from the packages installed in the venv. It finds the bundled
 packages by itself (folders in `_internal\` and the modules in the .exe's
@@ -193,15 +196,16 @@ archive) and stops with exit code 1, naming it, if one of them has no license
 file. Python's part (with the OpenSSL, expat, libffi, zlib and libmpdec it
 brings along) comes from the license page of Python's own documentation
 (`Doc\html\license.html` in the Python folder) - not from `LICENSE.txt` in the
-Python folder, which originpro / OriginExt overwrite with their own. That
+Python folder, which other packages (originpro / OriginExt, in builds up to
+1.7) may overwrite with their own. That
 page is installed with the python.org installer's default "Documentation"
 option; without it the script stops and says so. bzip2's license is kept in
 `tools\notices\`.
 
 `tensorflow` is excluded (the GPU path is optional and would add several
 hundred MB), and so is `pandas`: the program does not use it since 1.6, but
-`originpro` imports it when it is installed, which would pull about 1,200
+`originpro` (up to 1.7) imported it when installed, which would pull about 1,200
 files into the build from an environment that still has it. Nothing else is
-left out on purpose: scipy, numpy, pywin32 and originpro are all imported
+left out on purpose: scipy, numpy and comtypes are all imported
 late, inside functions, and a module missing from the build would only show
 as a failure when that feature is first used.

@@ -29,7 +29,9 @@ REM v4: the tested versions (requirements-lock.txt) are installed first.
 REM v5: pandas is no longer needed (the .opju export writes its columns itself).
 REM v6: the tested .opju versions are a file of their own, so a missing one
 REM     does not make the core packages fall back to the newest versions.
-set "REQ_VERSION=6"
+REM v7: the .opju export drives Origin with comtypes (as TA_Analyzer does)
+REM     instead of originpro / pywin32.
+set "REQ_VERSION=7"
 set "VENVDIR=%LOCALAPPDATA%\TCSPC_analysis"
 set "VENV=%VENVDIR%\venv"
 set "VPY=%VENV%\Scripts\python.exe"
