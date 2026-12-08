@@ -9,7 +9,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 이 문서는 프로그램의 구성 요소와 그 사이의 데이터 흐름을 설명한다. 모든 다이어그램 아래에는 같은 내용을 표로 다시 적었다.
 
-- 대상: `tcspc_analysis/` 패키지 (파일 26개, 7,846줄)
+- 대상: `tcspc_analysis/` 패키지 (파일 28개, 9,137줄)
 - 실행: 프로젝트 폴더에서 `python -m tcspc_analysis [file.phu]`, 또는 같은 일을 하는 스크립트 `run_tcspc_analysis.py`
 - GUI: Tkinter(ttk) + matplotlib(TkAgg 백엔드)
 
@@ -27,7 +27,8 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `util.py` | 102 | 헬퍼: 파장 → RGB 변환, 피크/FWHM 계산 | `wavelength_to_rgb`, `fwhm_of`, `short_name` |
 | `origin.py` | 102 | Origin 쓰기: 워크북·워크시트 찾기와 채우기 | `_origin_book1`, `_origin_sheet`, `_origin_fill_tres`, `_origin_fill_steady`, `_origin_fill_table` |
 | `fitting.py` | 851 | 피팅 커널: IRF 컨볼루션 지수 모델, 단일 곡선 피팅, 전역 피팅, EADS 변환 | `exp_irf_conv`, `stretched_irf_conv`, `build_ga_basis`, `fit_single_trace`, `fit_global_analysis`, `compute_eads_from_dads` |
-| `model.py` | 400 | 모델: TRES 데이터의 리비닝, 자르기, solvent 차감, 마스크, 배경 제거. solvent 파일 호환성 검사, 지도의 파장 축 배치 | `TRESModel`, `solvent_mismatch`, `wavelength_grid`, `BG_WINDOW_PS` |
+| `scatter.py` | 623 | 용매 산란(Rayleigh, Raman) 모델: Gaussian 선 모양 × 측정 IRF(또는 Gaussian) 시간 모양의 밴드, 시료 발광과 함께 맞추는 전역 피팅, 밴드 지도, 용매 데이터베이스(JSON) | `fit_scatter`, `detect_bands`, `scatter_map`, `IRFProfile`, `irf_profile_of`, `SolventDB`, `entry_from_fit`, `bands_from_entry` |
+| `model.py` | 447 | 모델: TRES 데이터의 리비닝, 자르기, solvent 차감, 마스크, 산란 제거, 배경 제거. solvent 파일 호환성 검사, 지도의 파장 축 배치 | `TRESModel`, `solvent_mismatch`, `wavelength_grid`, `BG_WINDOW_PS` |
 | `theme.py` | 238 | 색상 상수(버튼 역할 색 포함), 이름 붙인 글꼴, ttk 테마와 역할별 버튼 스타일, 그림 축 꾸미기, 화면 배율 처리 | `apply_theme`, `shade_wl_masks`, `style_plot_ax`, `preview_norm_cmap`, `dpi_aware`, `ui_scale`, `px`, `scaled_geometry`, `ROLES`, `UI_FONT`, `FIXED_FONT` |
 | `ui.py` | 234 | 창들이 함께 쓰는 위젯 조각: 역할 색 버튼, 제목 있는 묶음, 화살표로 값을 바꾸는 숫자 칸, 그림 도구 막대, `.opju`에 따라 색이 바뀌는 내보내기 버튼 | `button`, `group`, `spin`, `NavToolbar`, `attach_toolbar`, `ExportButtons` |
 | `flim.py` | 566 | FLIM PTU 처리(T3 레코드 읽기, 픽셀별 감쇠 큐브, 이미지 계산, GPU 감지)와 FLIM 탭 화면 | `load_ptu_records`, `process_records_cpu`, `process_records_gpu`, `compute_intensity`, `compute_lifetime_map`, `detect_gpu`, `start_gpu_detection`, `FLIMViewer` |
@@ -40,9 +41,10 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `dialogs/mask.py` | 172 | Mask 창 | `MaskDialog` |
 | `dialogs/kinetics.py` | 418 | Kinetics 창 | `KineticsDialog` |
 | `dialogs/global_analysis.py` | 539 | Global analysis 창 | `GlobalAnalysisDialog` |
+| `dialogs/scatter.py` | 595 | Scatter 창: 밴드 찾기·불러오기, 산란 피팅, 지도에서 빼기, 용매 데이터베이스 저장·삭제 | `ScatterDialog`, `BandTable` |
 | `viewer_figure.py` | 827 | TRES 탭의 일부: 그림(지도, decay, spectrum, steady state, 컬러바)을 그리는 일과 마우스 조작(커서, 고정, 확대 사각형) | `_MapFigure` |
-| `viewer_export.py` | 611 | TRES 탭의 일부: 지도 그림, 지도·steady-state CSV, Origin 프로젝트 쓰기, 피팅 창의 내보내기가 거치는 경로 | `_Export`, `CSV_NUMBER` |
-| `viewer.py` | 614 | TRES 탭: 설정 줄, 파일 열기, 설정 적용, 팝업 창 관리. 위 두 모듈의 클래스를 물려받음 | `TRESViewer` |
+| `viewer_export.py` | 614 | TRES 탭의 일부: 지도 그림, 지도·steady-state CSV, Origin 프로젝트 쓰기, 피팅 창의 내보내기가 거치는 경로 | `_Export`, `CSV_NUMBER` |
+| `viewer.py` | 637 | TRES 탭: 설정 줄, 파일 열기, 설정 적용, 팝업 창 관리. 위 두 모듈의 클래스를 물려받음 | `TRESViewer` |
 | `freezelog.py` | 216 | 멈춤 기록 | `FreezeLog` |
 | `app.py` | 84 | 창과 탭을 만들고 이벤트 루프 시작 | `main` |
 
@@ -51,7 +53,8 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | 모듈 | 가져다 쓰는 모듈 |
 |---|---|
 | `version.py`, `paths.py`, `phu.py`, `util.py`, `origin.py`, `fitting.py`, `theme.py` | (패키지의 다른 모듈을 쓰지 않음) |
-| `model.py` | `util.py` |
+| `scatter.py` | `fitting.py`, `paths.py` |
+| `model.py` | `util.py`, `scatter.py` |
 | `ui.py` | `theme.py` |
 | `flim.py` | `theme.py`, `ui.py` |
 | `dialogs/common.py` | `fitting.py`, `theme.py`, `ui.py` |
@@ -62,9 +65,10 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `dialogs/mask.py` | `theme.py`, `ui.py`, `dialogs/common.py` |
 | `dialogs/kinetics.py` | `origin.py`, `fitting.py`, `theme.py`, `ui.py`, `dialogs/common.py` |
 | `dialogs/global_analysis.py` | `origin.py`, `fitting.py`, `model.py`, `theme.py`, `ui.py`, `dialogs/common.py` |
+| `dialogs/scatter.py` | `scatter.py`, `theme.py`, `ui.py`, `dialogs/common.py` |
 | `viewer_figure.py` | `util.py`, `theme.py`, `ui.py` |
 | `viewer_export.py` | `paths.py`, `origin.py`, `model.py`, `theme.py` |
-| `viewer.py` | `phu.py`, `util.py`, `model.py`, `theme.py`, `ui.py`, `viewer_figure.py`, `viewer_export.py`, `dialogs/crop.py`, `dialogs/mask.py`, `dialogs/kinetics.py`, `dialogs/global_analysis.py` |
+| `viewer.py` | `phu.py`, `util.py`, `model.py`, `theme.py`, `ui.py`, `viewer_figure.py`, `viewer_export.py`, `dialogs/crop.py`, `dialogs/mask.py`, `dialogs/kinetics.py`, `dialogs/global_analysis.py`, `dialogs/scatter.py` |
 | `freezelog.py` | `version.py`, `paths.py` |
 | `app.py` | `version.py`, `paths.py`, `theme.py`, `flim.py`, `viewer.py`, `freezelog.py` |
 
@@ -257,6 +261,8 @@ flowchart LR
 | 설정 | `wl_offset` | 파장 축 이동량(nm) |
 | 설정 | `crop_wl`, `masks` | 파장 자르기 범위, 마스크 대역 목록 |
 | 설정 | `solvent`, `solvent_scale`, `solvent_sub` | solvent 측정의 phu dict, 차감 비율, 차감 사용 여부 |
+| 설정 | `scatter`, `scatter_shape`, `scatter_sub` | Scatter 창에서 맞춘 산란 밴드 목록(중심은 파일의 nm, 시간은 기록 시간 ps, 진폭 포함), 밴드의 시간 모양(`irf` 또는 `gaussian`), 제거 사용 여부 |
+| 파생 | `S_scatter` | 제거가 켜져 있을 때 지도에서 뺀 산란 행렬(`scatter_model`). 꺼져 있으면 `None` |
 | 파생 | `E_raw`, `E` | 배경 제거 전·후의 (파장 x 시간) 행렬. solvent 차감이 켜져 있으면 차감이 반영된 값 |
 | 파생 | `S_raw` | 샘플과 같은 곡선·구간·리비닝으로 자른 solvent 행렬 (비율을 곱하기 전). solvent가 없으면 `None` |
 | 파생 | `neg_frac` | 0보다 작은 bin의 비율 (solvent 차감 뒤의 음수는 자르지 않고 둠) |
@@ -268,6 +274,7 @@ flowchart LR
 | 프로퍼티 | `solvent_active` | solvent가 있고 차감이 켜져 있는지 |
 | 메서드 | `decay_at`, `spectrum_at`, `locate` | 한 파장의 감쇠, 한 시각의 스펙트럼, 좌표 → 인덱스 변환 |
 | 메서드 | `copy_settings_from` | 다른 모델의 설정을 모두 복사. 복사할 설정 이름은 클래스 상수 `SETTINGS`에 모여 있음 |
+| 메서드 | `set_scatter`, `scatter_model`, `scatter_bands_shown`, `t_edges_record` | 맞춘 밴드 저장(보이는 nm → 파일 nm), 현재 격자 위의 산란 행렬, 보이는 nm의 밴드, 기록 시간의 bin 경계 |
 | 메서드 | `solvent_spectrum` | 샘플과 같은 방식(배경 구간 평균 제거, 시간 합산)으로 계산한 solvent의 정상상태 스펙트럼 (비율을 곱하기 전) |
 
 `rebuild`의 처리 순서는 다음과 같다.
@@ -279,7 +286,7 @@ flowchart TD
     C --> S["solvent가 있으면 같은 곡선과 구간으로 S_raw 생성, 차감이 켜져 있으면 E_raw에서 solvent_scale x S_raw를 뺌"]
     S --> D["마스크 대역의 행을 NaN으로 설정"]
     D --> E["first_is_irf이면 IRF 곡선 리비닝, 피크와 FWHM 계산"]
-    E --> F["subtract_background: 배경 스펙트럼을 빼서 E 생성"]
+    E --> F["subtract_background: 산란 행렬(scatter_sub), 배경 스펙트럼을 빼서 E 생성"]
     F --> G["subtract_background 안에서 neg_frac, vmax, spec_total, decay_total 계산"]
 ```
 
@@ -291,7 +298,7 @@ flowchart TD
 | 4 | `solvent`가 있으면 그 `counts`를 1, 2단계와 같은 곡선·구간·`rebin`으로 잘라 합산. `solvent_sub`가 켜져 있으면 `E_raw`에서 `solvent_scale` × `S_raw`를 뺌 | `S_raw`, 차감된 `E_raw` |
 | 5 | `masks`에 해당하는 행을 NaN으로 설정 (`E_raw`와 `S_raw` 모두) | `mask_rows` |
 | 6 | `first_is_irf`가 켜져 있으면 샘플의 IRF 곡선을 같은 구간으로 리비닝하고 `fwhm_of`로 피크와 폭 계산 | `irf`, `irf_peak_ps`, `irf_fwhm_ps` |
-| 7 | `subtract_background` 호출: 배경 구간의 평균 스펙트럼을 모든 시간 bin에서 뺌 | `E`, `bg_spec` |
+| 7 | `subtract_background` 호출: 산란 제거가 켜져 있으면 먼저 `scatter_model`의 행렬을 빼고, 그 결과에서 배경 구간의 평균 스펙트럼을 모든 시간 bin에서 뺌 | `S_scatter`, `E`, `bg_spec` |
 | 8 | `subtract_background` 안에서 음수 bin의 비율, 색상 범위, 합산 배열 계산. solvent 차감 뒤에 남은 음수는 자르지 않음(1.5까지는 0으로 잘랐음) | `neg_frac`, `vmax`, `spec_total`, `decay_total` |
 
 `TRESViewer._set_bg_window`는 배경 구간을 옮길 때 `rebuild` 없이 7~8단계(`subtract_background`)만 다시 실행한다.
@@ -452,6 +459,42 @@ flowchart LR
 
 출력 형식은 파일 바의 CSV, `.opju` 체크박스가 정하며 분석 창의 내보내기도 같은 체크박스를 따른다. `.opju` 쓰기는 `_opju_write_tabs` 한 곳에 모여 있다. 이 메서드는 (탭 이름, 채우기 함수) 목록을 받아 `_origin_book1`으로 워크북을, `_origin_sheet`로 워크시트를 얻은 뒤 전달받은 채우기 함수를 호출한다. 채우기 함수는 호출하는 쪽이 만든다: `_write_opju`는 `_origin_fill_tres`와 `_origin_fill_steady`를, 두 피팅 다이얼로그는 `_origin_fill_table`을 감싼 함수를 넘긴다. 처리 조건 한 줄(`_export_note`)이 이미지와 CSV 머리말에 함께 기록된다. solvent 차감이 켜져 있으면 이 줄에 solvent 파일 이름, 비율, 잘린 bin의 비율이 들어가고, 피팅 결과 CSV(`_kinetics`, `_DADS`, `_EADS`)의 머리말에도 같은 줄이 추가된다.
 
+### 4.7 용매 산란 제거
+
+용매의 Rayleigh·Raman 산란은 파장으로는 폭이 좁고(FWHM 10 nm 미만) 시간으로는 들뜸 펄스만큼만 지속된다. `scatter.py`가 이 신호를 모델로 맞추고, `TRESModel`이 그 모델을 지도에서 뺀다. 계산은 Tk를 쓰지 않으며, `ScatterDialog`가 입력과 표시를 맡는다.
+
+| 가정 | 내용 |
+|---|---|
+| 선 모양 | 밴드마다 Gaussian(`band_spectrum`, 지수 2). FWHM의 상한은 `MAX_BAND_FWHM_NM`(10 nm, 창에서 바꿀 수 있음). "Flat-top shape"를 켜면 지수가 2에서 `MAX_SHAPE`까지 움직임 |
+| 시간 모양 | 기본은 측정한 IRF 곡선(`IRFProfile`): 펄스 앞의 배경을 빼고 봉우리 앞 5 FWHM부터 뒤 30 ns까지. IRF가 없으면 Gaussian. 밴드마다 위치(IRF 봉우리 ± 설정값)와 폭(IRF FWHM × (1 ± `WIDTH_TOL`), 기본 ±10 %)을 맞춤 |
+| 시료 발광 | IRF로 시작하는 지수 감쇠의 합(`taus`, 측정 IRF와 컨볼루션). 성분마다 파장별 진폭(DAS)이 자유. 가장 짧은 τ의 기본값은 IRF FWHM: 그보다 짧고 스펙트럼이 자유로운 성분은 산란과 구별되지 않음 |
+| 진폭 | 밴드 진폭은 밴드 중심에서 시간 전체에 걸친 count 합. 0 이상(`nnls`). 파장·시간의 bin과 무관하므로 `scatter_map`이 어떤 BIN, crop, offset에서도 같은 밴드를 다시 그림 |
+
+`fit_scatter`는 전역 피팅이다. 밴드의 중심·폭·시간 위치·시간 폭과 발광의 τ는 지도 전체가 공유하는 비선형 변수로 `least_squares`(경계 있음)가 맞추고, 발광의 DAS와 밴드 진폭은 매 단계 선형으로 푼다(variable projection: 발광 기저에 직교하는 성분으로 밴드 진폭을 구한 뒤 DAS를 구함). 마스크된 행은 빠진다.
+
+```mermaid
+flowchart TD
+    SV["순수 용매 TRES"] --> DT["detect_bands: 펄스 동안의 스펙트럼 - 직후 스펙트럼의 좁은 봉우리"]
+    DT --> FS["fit_scatter (밴드 변수 자유)"]
+    FS --> EN["entry_from_fit: 중심, Raman shift, FWHM, IRF 대비 시간 위치와 폭, 상대 진폭"]
+    EN --> DB["SolventDB: solvent_scatter_db.json"]
+    DB --> BE["bands_from_entry: 시료의 IRF와 들뜸 파장으로 밴드 재구성"]
+    SM["시료 TRES"] --> FT["fit_scatter (좁은 범위: 중심 ±2 nm, FWHM 고정, 진폭 자유)"]
+    BE --> FT
+    FT --> ST["TRESModel.set_scatter, scatter_sub"]
+    ST --> SB["subtract_background: E에서 scatter_model 차감"]
+```
+
+| 단계 | 담당 | 내용 |
+|---|---|---|
+| 시작값 | `detect_bands` | IRF 봉우리 ±1.5 FWHM의 합에서 3–6 FWHM 뒤의 평균(같은 bin 수로 환산)을 뺀 스펙트럼의 봉우리 중, 가장 큰 것의 0.2 % 이상 두드러지고 반높이 폭이 FWHM 상한의 두 배 이하인 것 |
+| 데이터베이스 항목 | `entry_from_fit` | 용매 이름, 들뜸 파장, 밴드마다 종류(들뜸 ±5 nm면 `rayleigh`), 중심, Raman shift(cm⁻¹), FWHM, 선 모양 지수, IRF 봉우리 대비 시간 위치, 시간 폭과 그 IRF 대비 비율, 상대 진폭. 진폭이 0인 밴드는 저장하지 않음 |
+| 저장 | `SolventDB` | JSON 파일 하나(`default_db_path`: 환경 변수 `TCSPC_SOLVENT_DB`, 없으면 프로그램 폴더의 `solvent_scatter_db.json`). 같은 용매 이름(대소문자 무시)과 들뜸 파장(0.5 nm 안)은 덮어씀. 읽을 수 없는 파일은 덮어쓰지 않음(`open_or_empty`) |
+| 시료에 적용 | `bands_from_entry` | 같은 들뜸이면 저장된 중심 그대로, 다른 들뜸이면 Raman 밴드는 같은 shift 자리로 이동. 시간 폭은 저장된 비율 × 시료의 IRF FWHM(±10 % 안으로 자름) |
+| 지도에서 빼기 | `TRESModel.set_scatter`, `scatter_model`, `subtract_background` | 밴드는 파일의 nm와 기록 시간으로 보관하고 다시 그릴 때마다 현재 격자에 계산. 본 화면 Solvent 묶음의 Remove scatter 체크박스가 `scatter_sub`를 켜고 끔. 처리 조건 줄(`_export_note`)에 제거한 밴드의 파장이 들어감 |
+
+Scatter 창의 피팅은 Global analysis 창처럼 작업 스레드에서 돌고(`_FitDialog`의 큐와 Stop), 결과는 데이터, 산란 모델, 차감 후 지도, 펄스 동안의 스펙트럼, 가장 센 밴드의 감쇠로 보여 준다. 피팅에 넘기는 지도는 이미 뺀 산란을 되돌린 값(`E + S_scatter`)이므로 제거를 켠 채 다시 맞춰도 같은 데이터를 본다.
+
 ## 5. FLIM 탭 파이프라인
 
 ### 5.1 데이터 흐름
@@ -555,7 +598,7 @@ sequenceDiagram
 | numpy | 필수 | 시작 시 | 모듈 최상단 | 전체 |
 | matplotlib | 필수 | 시작 시 | 모듈 최상단 | 모든 그림 |
 | tkinter | 필수 | 시작 시 | 모듈 최상단 | 모든 창과 위젯 |
-| scipy | 선택 | 첫 피팅 실행 시 | `_ensure_scipy` | Kinetics, Global analysis |
+| scipy | 선택 | 첫 피팅 실행 시 | `_ensure_scipy`, `fit_scatter`, `detect_bands` | Kinetics, Global analysis, Scatter |
 | tensorflow | 선택 | FLIM 탭 생성 직후 백그라운드에서 | `detect_gpu` | FLIM GPU 가속 |
 | originpro, pywin32 | 선택 | `.opju` 쓰기 시 | `TRESViewer._opju_write_tabs` | `.opju` 내보내기 (Origin 설치 필요) |
 

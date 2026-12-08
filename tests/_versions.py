@@ -22,11 +22,11 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGE = "tcspc_analysis"
 NEWEST = os.environ.get("TCSPC_VERSION", "1.5")
-MODULES = ["version", "paths", "phu", "util", "origin", "fitting", "model", "theme", "ui", "flim",
+MODULES = ["version", "paths", "phu", "util", "origin", "fitting", "scatter", "model", "theme", "ui", "flim",
            "dialogs.common", "dialogs.crop_view", "dialogs.crop_slice", "dialogs.crop_solvent",
            "dialogs.crop", "dialogs.mask", "dialogs.kinetics",
-           "dialogs.global_analysis", "viewer_figure", "viewer_export", "viewer", "freezelog", "app"]
-MODULES_1_6 = [m for m in MODULES if m != "ui"]      # the package up to 1.6 (a copy of it: load_package)
+           "dialogs.global_analysis", "dialogs.scatter", "viewer_figure", "viewer_export", "viewer", "freezelog", "app"]
+MODULES_1_6 = [m for m in MODULES if m not in ("ui", "scatter", "dialogs.scatter")]      # the package up to 1.6 (a copy of it: load_package)
 _packages = {}
 
 

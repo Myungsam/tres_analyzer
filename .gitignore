@@ -8,6 +8,8 @@ Data/
 *.ptu
 *.opju
 *.csv
+# the solvent scatter database built from those records (Scatter window)
+solvent_scatter_db.json
 
 # frozen build output (SETUP.md has the rebuild command)
 release/
