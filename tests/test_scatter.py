@@ -14,6 +14,8 @@ SC-6  TRESModel: removal on / off, across BIN, crop, OFFSET, t0 and copy_setting
 SC-8  a sample whose lines moved (repeat measurement): the stored centres are refitted within +/-3 nm
 SC-9  a line that is not a Gaussian: its measured shape goes into the database and takes out more; the
       removal figures; Poisson weighting
+SC-10 the FFT scatter index: the pulse-shaped part of each row without a lifetime model; bands found from it;
+      Rayleigh / Raman / instrument labels, the listed solvent lines, the check across excitations
 SC-7  the window (needs Tk and a display): detect, fit, save, load, apply, switch off in the main window
 """
 import os
@@ -33,6 +35,7 @@ TMP = tempfile.mkdtemp(prefix="tcspc_scatter_")
 os.environ["TCSPC_SOLVENT_DB"] = os.path.join(TMP, "db.json")      # never the program folder's
 
 from tcspc_analysis import scatter as sc            # noqa: E402
+from tcspc_analysis import scatter_fft as sf        # noqa: E402
 from tcspc_analysis.model import TRESModel          # noqa: E402
 from tcspc_analysis.phu import read_phu             # noqa: E402
 
@@ -46,6 +49,14 @@ def check(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (f"  [{detail}]" if detail and not ok else ""))
     if not ok:
         fails.append(name)
+
+
+def _raises(fn, exc=Exception):
+    try:
+        fn()
+    except exc:
+        return True
+    return False
 
 
 def section(item):
@@ -372,6 +383,65 @@ if section("SC-6"):
     m.set_scatter(None)
     check("cleared", m.scatter is None and not m.scatter_sub)
 
+if section("SC-10"):
+    m = TRESModel(read_phu(SOLV))
+    i0, i1 = fit_window(m)
+    edges = m.t_edges_record()[i0:i1 + 1]
+    prof = sc.irf_profile_of(m)
+    bands, idx = sf.detect_bands_fft(m.E[:, i0:i1], m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, prof,
+                                     n_max=4, excitation_nm=EXC)
+    check("the index finds the two lines", [b["kind"] for b in bands] == ["rayleigh", "raman"]
+          and abs(bands[0]["center_nm"] - EXC - 0.4) < 1.0 and abs(bands[1]["center_nm"] - RAMAN) < 1.5,
+          [(b["kind"], round(b["center_nm"], 1)) for b in bands])
+    ir, ia = int(np.argmin(np.abs(m.wls - EXC))), int(np.argmin(np.abs(m.wls - RAMAN)))
+    truth = lambda c, a, f: a * sc.band_spectrum(m.wls, c, f)        # noqa: E731
+    want_r, want_a = truth(EXC + 0.4, 2e6, 7.0)[ir], truth(RAMAN, 1.2e5, 8.0)[ia]
+    check("its counts are the scatter's (Rayleigh, Raman within 5 %)",
+          abs(idx["amp"][ir] / want_r - 1) < 0.05 and abs(idx["amp"][ia] / want_a - 1) < 0.05,
+          (idx["amp"][ir] / want_r, idx["amp"][ia] / want_a))
+    check("the band starts at 1 / (pi IRF FWHM)", abs(idx["f_lo_ghz"] - 1000 / (np.pi * m.irf_fwhm_ps)) < 0.2
+          and idx["n_freq"] >= 4, (idx["f_lo_ghz"], idx["f_hi_ghz"], idx["n_freq"]))
+    # the sample: the emission (2.5 ns) does not get into the index
+    s_ = TRESModel(read_phu(SAMP))
+    D = s_.E[:, i0:i1]
+    si = sf.scatter_index(D, edges, s_.irf_peak_ps, s_.irf_fwhm_ps, prof)
+    iem = int(np.argmin(np.abs(s_.wls - 600.0)))
+    check("sample: half the solvent's Rayleigh line", abs(si["amp"][ir] / idx["amp"][ir] - 0.5) < 0.03,
+          si["amp"][ir] / idx["amp"][ir])
+    # an emission that starts a few ps off the pulse looks like a little of it (here the record's emission
+    # is a convolution on 8 ps bins: half a bin early), so the index holds ~ shift / tau of the emission
+    check("sample: where there is only emission the index is < 0.2 % of the row",
+          abs(si["share"][iem]) < 0.002, si["share"][iem])
+    check("no frequency left, or no pulse in the range: refused, not guessed",
+          _raises(lambda: sf.scatter_index(D, edges, s_.irf_peak_ps, s_.irf_fwhm_ps, prof, f_lo_ghz=1e4),
+                  sc.FitInputError)
+          and _raises(lambda: sf.scatter_index(D[:, :40], edges[:41], s_.irf_peak_ps, s_.irf_fwhm_ps, prof),
+                      sc.FitInputError))
+    # labels
+    check("band_kind: Rayleigh, Raman, instrument on the blue side and beyond 4000 cm-1",
+          [sc.band_kind(c, 405.0) for c in (403.0, 455.0, 328.5, 500.0)] == ["rayleigh", "raman", "instrument",
+                                                                            "instrument"])
+    check("listed lines: DMSO 2990 cm-1 is its C-H stretch",
+          [x[0] for x in sc.known_raman_lines("DMSO", 2990, 100)] == [2997, 2913]
+          and sc.known_raman_lines("unknown", 2990, 100) == [])
+
+    def entry(exc, offset=0.0):
+        bands = [{"kind": "raman", "center_nm": exc - 72.0 + offset, "fwhm_nm": 5.0, "shift_cm1": 0.0},
+                 {"kind": "rayleigh", "center_nm": exc + offset, "fwhm_nm": 8.0, "shift_cm1": 0.0},
+                 {"kind": "raman", "center_nm": sc.center_from_shift(exc, 2990.0) + offset, "fwhm_nm": 8.0,
+                  "shift_cm1": 2990.0}]
+        return {"solvent": "X", "excitation_nm": exc + offset, "shift_ref_nm": exc + offset, "wl_offset": offset,
+                "bands": bands}
+    es = [entry(375.0), entry(405.0, -50.0), entry(485.0)]
+    got = sc.excitation_check(es[0], es[1:])
+    check("across excitations: the band 72 nm below the laser is the instrument's, the other Raman",
+          got[1] is None and got[0]["kind"] == "instrument" and got[2]["kind"] == "raman" and got[2]["of"] == 2,
+          got)
+    moved = sc.bands_from_entry(es[0], 9000.0, 100.0, excitation_nm=405.0)
+    check("an old 'raman' label on the blue side is read as instrument, and keeps its nm from the laser",
+          moved[0]["kind"] == "instrument" and abs(moved[0]["center_nm"] - 333.0) < 1e-6
+          and abs(moved[2]["center_nm"] - sc.center_from_shift(405.0, 2990.0)) < 1e-6, moved)
+
 if section("SC-7"):
     try:
         import tkinter as tk
@@ -415,9 +485,23 @@ if section("SC-7"):
         w.var_taus.set("")
         w._detect()
         check("detect fills the table", len(w.table.rows) == 2, len(w.table.rows))
+        w.var_detect.set(dlg_mod.DETECT[1])
+        w._detect()
+        check("detect from the FFT scatter index fills the table too", len(w.table.rows) == 2
+              and "FFT" in w.var_status.get(), (len(w.table.rows), w.var_status.get()))
         w.run_fit()
         check("fit finishes", wait(lambda: not w._running) and w._last is not None, w.var_status.get())
+        check("the fit carries the FFT scatter index", w._last.get("_index") is not None)
         w.var_solvent.set("TestSolvent")
+        w._report(w._last)
+        report = w.txt.get("1.0", "end")
+        check("the report labels the bands", "labels (shift from" in report and "FFT scatter index:" in report,
+              report[-600:])
+        w.var_axis.set(dlg_mod.AXES[1])
+        w._redraw_spec()
+        pump(0.2)
+        check("the spectrum on the Raman-shift axis", "Raman shift" in w.ax_spec.get_xlabel(), w.ax_spec.get_xlabel())
+        w.var_axis.set(dlg_mod.AXES[0])
         w._save_entry()
         db = sc.SolventDB()
         check("saved to the database", len(db.entries) == 1 and db.entries[0]["solvent"] == "TestSolvent")

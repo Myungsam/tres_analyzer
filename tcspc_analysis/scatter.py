@@ -25,6 +25,12 @@ to the IRF FWHM. Applied to a sample, the bands are rebuilt from those
 numbers on the sample's own IRF and fitted again with tight limits; only the
 amplitudes are free without limit (the sample scatters as much as it does).
 
+Each band is labelled (``band_kind``) Rayleigh, Raman, or instrument - a
+line on the laser's blue side or beyond any solvent vibration, such as a
+ghost of the spectrograph; ``known_raman_lines`` and ``excitation_check``
+confirm a label from the solvent's listed lines and from its entries at
+other excitations. scatter_fft.py finds the bands without a lifetime model.
+
 Nothing here touches Tk. Time is in ps of record time (not shifted by t0),
 wavelengths in nm as on the map's axis.
 """
@@ -44,6 +50,8 @@ DB_CENTER_TOL_NM = 3.0       # a stored line may move this far in a sample (repe
 MAX_SHAPE = 8.0              # the flattest line shape a free fit may take
 WIDTH_TOL = 0.10             # time FWHM = IRF FWHM x (1 +/- WIDTH_TOL)
 RAYLEIGH_TOL_NM = 5.0        # a band this close to the excitation is Rayleigh
+RAMAN_MAX_CM1 = 4000.0       # Stokes Raman of a solvent lies below this shift (O-H ~3400)
+KINDS = ("rayleigh", "raman", "instrument")
 FWHM_TO_SIGMA = 1.0 / (2.0 * math.sqrt(2.0 * math.log(2.0)))
 
 DB_FILE = "solvent_scatter_db.json"
@@ -166,7 +174,7 @@ def scatter_map(bands, wls, t_edges, profile=None):
 
 def raman_shift_cm1(excitation_nm, center_nm):
     """Raman shift (cm-1) of a band at ``center_nm`` for that excitation."""
-    return 1e7 / float(excitation_nm) - 1e7 / float(center_nm)
+    return 1e7 / float(excitation_nm) - 1e7 / np.asarray(center_nm, float)
 
 
 def center_from_shift(excitation_nm, shift_cm1):
@@ -175,10 +183,111 @@ def center_from_shift(excitation_nm, shift_cm1):
 
 
 def band_kind(center_nm, excitation_nm):
-    """'rayleigh' within RAYLEIGH_TOL_NM of the excitation, else 'raman'."""
-    if excitation_nm and abs(center_nm - excitation_nm) <= RAYLEIGH_TOL_NM:
+    """What a band at ``center_nm`` is, from where it lies against the
+    excitation: 'rayleigh' within RAYLEIGH_TOL_NM of it; 'raman' on its red
+    side up to RAMAN_MAX_CM1; else 'instrument' - a line on the blue side
+    (anti-Stokes Raman of a solvent's C-H lines is far too weak at room
+    temperature to show) or beyond any solvent vibration, such as a ghost of
+    the spectrograph. Without an excitation every band is 'raman'."""
+    if not excitation_nm:
+        return "raman"
+    if abs(center_nm - excitation_nm) <= RAYLEIGH_TOL_NM:
         return "rayleigh"
-    return "raman"
+    shift = raman_shift_cm1(excitation_nm, center_nm)
+    return "raman" if 0 < shift <= RAMAN_MAX_CM1 else "instrument"
+
+
+# Raman lines (cm-1) of common solvents, the strong ones only: a band of a
+# TRES map is several nm wide (hundreds of cm-1), so it can only be told
+# which group of lines it holds.
+KNOWN_RAMAN_CM1 = {
+    "dmso": [(2913, "C-H sym. stretch"), (2997, "C-H asym. stretch"), (1044, "S=O stretch"),
+             (700, "C-S stretch"), (668, "C-S stretch")],
+    "toluene": [(3057, "aromatic C-H stretch"), (2920, "CH3 stretch"), (1210, "ring"),
+                (1030, "ring C-H bend"), (1003, "ring breathing"), (787, "ring")],
+    "water": [(3400, "O-H stretch"), (1640, "H-O-H bend")],
+    "methanol": [(2942, "CH3 stretch"), (2837, "CH3 stretch"), (1450, "CH3 bend"),
+                 (1033, "C-O stretch")],
+    "ethanol": [(2974, "CH3 stretch"), (2928, "CH2 stretch"), (1454, "CH bend"),
+                (1052, "C-O stretch"), (882, "C-C-O stretch")],
+    "acetonitrile": [(2942, "CH3 stretch"), (2253, "C#N stretch"), (918, "C-C stretch")],
+    "cyclohexane": [(2938, "CH2 stretch"), (2853, "CH2 stretch"), (1444, "CH2 bend"),
+                    (802, "ring breathing")],
+    "chloroform": [(3019, "C-H stretch"), (667, "C-Cl stretch"), (366, "C-Cl bend")],
+}
+
+
+def _solvent_key(solvent):
+    return "".join(ch for ch in str(solvent or "").lower() if ch.isalnum())
+
+
+def known_raman_lines(solvent, shift_cm1, tol_cm1):
+    """The listed Raman lines of ``solvent`` within ``tol_cm1`` of a band's
+    shift: [(shift, name), ...], nearest first; [] for a solvent not listed."""
+    lines = KNOWN_RAMAN_CM1.get(_solvent_key(solvent), [])
+    hits = [(abs(s - shift_cm1), s, n) for s, n in lines if abs(s - shift_cm1) <= tol_cm1]
+    return [(s, n) for _, s, n in sorted(hits)]
+
+
+def band_width_cm1(center_nm, fwhm_nm):
+    """A band's FWHM in cm-1 at its centre."""
+    return 1e7 * float(fwhm_nm) / float(center_nm) ** 2
+
+
+def _entry_ref(entry):
+    return float(entry.get("shift_ref_nm", entry["excitation_nm"])) - float(entry.get("wl_offset", 0.0))
+
+
+def excitation_check(entry, others):
+    """Raman or instrument, from how a band moves between excitations.
+
+    A Raman line keeps its shift (cm-1) when the laser moves; a line of the
+    instrument (a ghost of the spectrograph) keeps, near enough, its distance
+    in nm from the laser. For each non-Rayleigh band of ``entry``, and each
+    of ``others`` (entries of the same solvent at another excitation, more
+    than 2 x RAYLEIGH_TOL_NM away), the band is looked for where each rule
+    puts it; the rule whose prediction lands nearer a band there (within
+    max(8 nm, its FWHM)) and at least twice nearer than the other wins.
+    -> list (one per band of ``entry``) of None (Rayleigh, or no other
+    excitation to compare with) or a dict {kind, votes, of, details}, kind
+    'raman', 'instrument' or None (the excitations disagree or nothing fits).
+    Wavelengths are compared on the axis without the viewer's offset."""
+    ref = _entry_ref(entry)
+    usable = [o for o in others
+              if abs(_entry_ref(o) - ref) > 2 * RAYLEIGH_TOL_NM and o.get("bands")]
+    out = []
+    for b in entry["bands"]:
+        c = float(b["center_nm"]) - float(entry.get("wl_offset", 0.0))
+        if b.get("kind") == "rayleigh" or abs(c - ref) <= RAYLEIGH_TOL_NM or not usable:
+            out.append(None)
+            continue
+        shift = raman_shift_cm1(ref, c)
+        votes = {"raman": 0, "instrument": 0}
+        details = []
+        for o in usable:
+            ro = _entry_ref(o)
+            cands = [float(x["center_nm"]) - float(o.get("wl_offset", 0.0)) for x in o["bands"]
+                     if abs(float(x["center_nm"]) - float(o.get("wl_offset", 0.0)) - ro) > RAYLEIGH_TOL_NM]
+            if not cands:
+                continue
+            by_shift = 1e7 / (1e7 / ro - shift) if 1e7 / ro - shift > 0 else np.inf
+            by_nm = ro + (c - ref)
+            d_shift = min(abs(x - by_shift) for x in cands)
+            d_nm = min(abs(x - by_nm) for x in cands)
+            reach = max(8.0, float(b.get("fwhm_nm", 8.0)))
+            near, kind = (d_shift, "raman") if d_shift <= d_nm else (d_nm, "instrument")
+            far = max(d_shift, d_nm)
+            if near <= reach and far >= 2 * near:
+                votes[kind] += 1
+            details.append((round(ro, 1), round(d_shift, 1), round(d_nm, 1)))
+        n = len(details)
+        kind = None
+        if n:
+            for k in votes:
+                if votes[k] == n:
+                    kind = k
+        out.append({"kind": kind, "votes": votes, "of": n, "details": details} if n else None)
+    return out
 
 
 # ==========================================================================
@@ -195,8 +304,6 @@ def detect_bands(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, n_max=3,
     than 2 x max_fwhm_nm at half their prominence are candidates; the
     ``n_max`` most prominent are kept. -> list of band dicts (no amplitude)
     """
-    from scipy.signal import find_peaks, peak_widths
-
     D = np.asarray(D, float)
     wls = np.asarray(wls, float)
     tc = 0.5 * (np.asarray(t_edges[:-1]) + np.asarray(t_edges[1:]))
@@ -209,6 +316,22 @@ def detect_bands(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, n_max=3,
         e = np.nansum(D[:, prompt], axis=1)
         if late.any():
             e = e - np.nanmean(D[:, late], axis=1) * prompt.sum()
+    return spectrum_bands(e, wls, float(irf_peak_ps), float(irf_fwhm_ps), n_max=n_max,
+                          excitation_nm=excitation_nm, max_fwhm_nm=max_fwhm_nm, min_rel=min_rel)
+
+
+def spectrum_bands(e, wls, t_ps, width_ps, n_max=3, excitation_nm=None,
+                   max_fwhm_nm=MAX_BAND_FWHM_NM, min_rel=0.002, err=None):
+    """Bands from a spectrum ``e`` of the scatter alone (detect_bands' prompt
+    spectrum, or scatter_fft.scatter_index's amplitude): its peaks that stand
+    out by at least ``min_rel`` of the highest one and are no wider than
+    2 x max_fwhm_nm at half their prominence, the ``n_max`` most prominent.
+    ``err`` (per wavelength): a peak must also stand above it.
+    -> list of band dicts (no amplitude), sorted by wavelength"""
+    from scipy.signal import find_peaks, peak_widths
+
+    wls = np.asarray(wls, float)
+    e = np.asarray(e, float)
     e = np.where(np.isfinite(e), e, 0.0)
     if wls.size < 3 or e.max() <= 0:
         return []
@@ -226,6 +349,8 @@ def detect_bands(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, n_max=3,
         if widths[j] > 2 * max_fwhm_nm:
             continue                    # a broad emission feature, not a scatter line
         i = int(idx[j]) - 1
+        if err is not None and not (props["prominences"][j] > err[i]):
+            continue                    # no higher than its noise
         c = float(wls[i])
         if 0 < i < wls.size - 1:
             y0, y1, y2 = e[i - 1], e[i], e[i + 1]
@@ -234,7 +359,7 @@ def detect_bands(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, n_max=3,
                 c += float(np.clip(0.5 * (y0 - y2) / den, -0.5, 0.5)) * step
         fw = float(np.clip(widths[j], 1.0, max_fwhm_nm * 0.9))
         bands.append({"kind": band_kind(c, excitation_nm), "center_nm": c, "fwhm_nm": fw,
-                      "t_ps": float(irf_peak_ps), "width_ps": float(irf_fwhm_ps)})
+                      "t_ps": float(t_ps), "width_ps": float(width_ps)})
         if len(bands) >= n_max:
             break
     bands.sort(key=lambda b: b["center_nm"])
@@ -615,7 +740,7 @@ def entry_from_fit(res, solvent, excitation_nm, source="", note="", wl_offset=0.
     ref = max(ray, key=lambda b: b["amp"])["center_nm"] if ray else float(excitation_nm)
     bands = []
     for b in sorted(kept, key=lambda b: b["center_nm"]):
-        kind = band_kind(b["center_nm"], excitation_nm)
+        kind = b.get("kind") if b.get("kind") in KINDS else band_kind(b["center_nm"], excitation_nm)
         bands.append({
             "kind": kind,
             "center_nm": round(b["center_nm"], 3),
@@ -643,7 +768,8 @@ def bands_from_entry(entry, irf_peak_ps, irf_fwhm_ps, excitation_nm=None,
     """Starting bands for a sample from a database entry.
 
     Raman bands keep their shift: with another excitation wavelength they
-    move to where that shift puts them (Rayleigh goes to the excitation).
+    move to where that shift puts them (Rayleigh goes to the excitation, an
+    instrument line keeps its distance in nm from it).
     The time width is the stored ratio times the sample's IRF FWHM, kept in
     the +/- width_tol range; the time position the stored offset from the
     sample's IRF peak. ``wl_offset``: the OFFSET the sample is shown with -
@@ -660,14 +786,19 @@ def bands_from_entry(entry, irf_peak_ps, irf_fwhm_ps, excitation_nm=None,
     ref = float(entry.get("shift_ref_nm", exc0)) + (exc - exc0)
     out = []
     for b in entry["bands"]:
+        kind = b.get("kind") if b.get("kind") in KINDS else "raman"
+        if kind == "raman" and band_kind(float(b["center_nm"]), exc0) == "instrument":
+            kind = "instrument"         # stored before 'instrument' was a kind
         if not moved:
             c = float(b["center_nm"])
-        elif b["kind"] == "rayleigh":
+        elif kind in ("rayleigh", "instrument"):
+            # Rayleigh sits on the laser; an instrument line keeps its
+            # distance from it in nm, not a Raman shift (excitation_check)
             c = exc + (float(b["center_nm"]) - exc0)
         else:
             c = center_from_shift(ref, b["shift_cm1"])
         ratio = float(np.clip(b.get("width_ratio", 1.0), 1 - width_tol, 1 + width_tol))
-        out.append({"kind": b["kind"], "center_nm": c, "fwhm_nm": float(b["fwhm_nm"]),
+        out.append({"kind": kind, "center_nm": c, "fwhm_nm": float(b["fwhm_nm"]),
                     "shape": float(b.get("shape", 2.0)),
                     "t_ps": float(irf_peak_ps) + float(b.get("t_offset_ps", 0.0)),
                     "width_ps": ratio * float(irf_fwhm_ps),
