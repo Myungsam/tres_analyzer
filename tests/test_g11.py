@@ -457,7 +457,7 @@ if section("B-22"):
           fig is not None and all(n in vars(fig) and n not in own for n in ("redraw", "update_cursor", "on_press", "_recolor")))
     check("everything written to disk or to Origin is in the export part",
           exp is not None and all(n in vars(exp) and n not in own
-                                  for n in ("export_data", "export_analysis", "_write_map_csv", "_opju_write_tabs")))
+                                  for n in ("export_tres_csv", "export_analysis", "_write_map_csv", "open_opju_window")))
     check("the window's own class keeps the file, the settings and the pop-up windows",
           all(n in own for n in ("load", "apply_params", "apply_offset", "open_crop", "_tell_dialogs")))
     n_lines = len(_insp.getsource(NEW.TRESViewer).splitlines())

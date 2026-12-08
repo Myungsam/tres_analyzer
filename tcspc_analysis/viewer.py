@@ -1,8 +1,8 @@
 """The PHU / TRES tab: its controls, the file it shows and the windows it opens.
 
 The figure and what the mouse does on it are in viewer_figure.py, everything
-that is written to disk or to Origin in viewer_export.py; TRESViewer inherits
-both.
+that is written to disk in viewer_export.py, the pinned decays in
+viewer_pins.py; TRESViewer inherits all three.
 """
 import math
 import os
@@ -14,10 +14,12 @@ from tkinter import filedialog, messagebox, ttk
 from .phu import read_phu
 from .util import short_name
 from .model import TRESModel, BG_WINDOW_PS
-from .ui import ExportButtons, button, group, spin
+from .ui import button, group, spin
 from .theme import FIXED_FONT, INK_FAINT, PIN, px
 from .viewer_figure import _MapFigure
 from .viewer_export import _Export
+from .viewer_pins import _Pins
+from .opju_export import OpjuStaging
 from .dialogs.crop import CropDialog
 from .dialogs.mask import MaskDialog
 from .dialogs.kinetics import KineticsDialog
@@ -36,7 +38,7 @@ def bin_choices(res_ps):
 BIN_CHOICES = bin_choices(4.0)              # before a file is loaded (PicoHarp default)
 
 
-class TRESViewer(_MapFigure, _Export):
+class TRESViewer(_MapFigure, _Export, _Pins):
     def __init__(self, parent, initial_path=None):
         self.parent = parent                  # the tab frame widgets pack into
         self.win = parent.winfo_toplevel()    # the window, for title/cursor
@@ -91,24 +93,21 @@ class TRESViewer(_MapFigure, _Export):
         self._kinetics_win = None
         self._global_win = None
 
-        # -- what writes files. The data export (TRES map + steady state,
-        #    always together) turns orange while ".opju" is ticked, as do the
-        #    analysis windows' Export buttons (they add themselves to
-        #    self._export_buttons)
+        # -- what writes files: a CSV export per dataset, each staged for the
+        #    .opju that "Export OPJU..." builds (opju_export.py)
         sep()
         button(bar, "Save map image...", self.save_map_image,
                   role="Export").pack(side="left", padx=(0, p(4)))
-        self._exporting = False               # an .opju export is driving Origin
-        self.var_out_csv = tk.BooleanVar(value=True)
-        self.var_out_opju = tk.BooleanVar(value=False)
-        self._export_buttons = ExportButtons(self.var_out_opju)
-        self.btn_export = self._export_buttons.add(
-            button(bar, "Export data...", self.export_data))
-        self.btn_export.pack(side="left", padx=(0, p(6)))
-        ttk.Checkbutton(bar, text="CSV",
-                        variable=self.var_out_csv).pack(side="left")
-        ttk.Checkbutton(bar, text=".opju",
-                        variable=self.var_out_opju).pack(side="left", padx=(p(4), 0))
+        self._exporting = False               # (load_async asks; no export blocks it now)
+        for attr, text, cmd, role in (
+                ("btn_export_tres", "Export TRES CSV", self.export_tres_csv, "Export"),
+                ("btn_export_pins", "Export pins CSV", self.export_pins_csv, "Export"),
+                ("btn_export_eads", "Export EADS CSV", self.export_eads_csv, "Export"),
+                ("btn_export_opju", "Export OPJU...", self.open_opju_window, "Opju")):
+            setattr(self, attr, button(bar, text, cmd, role=role))
+            getattr(self, attr).pack(side="left", padx=(0, p(4)))
+        # staged CSVs; the last Global-analysis result (kept when its window closes)
+        self.opju_stage, self._opju_win, self._ga_export = OpjuStaging(), None, None
 
     def _open(self, attr, make):
         """Open the window kept in ``attr`` - or raise it when it is open."""
@@ -311,6 +310,8 @@ class TRESViewer(_MapFigure, _Export):
                   text="map: drag = zoom | click = pin | right-click = reset      "
                        "colorbar: drag = contrast | right-click = auto").pack(anchor="w", pady=(p(1), 0))
 
+        self._build_pin_row()       # (viewer_pins.py)
+
     NO_SOLVENT = "no solvent - load one in Crop..."
 
     def _sync_solvent_ui(self):
@@ -449,8 +450,8 @@ class TRESViewer(_MapFigure, _Export):
                 f"{os.path.basename(path)} was read but cannot be shown:\n"
                 f"{type(exc).__name__}: {exc}", parent=self.win)
             return
-        # the pop-up windows belong to the old file's data - drop them
-        self._close_dialogs()
+        # the pop-up windows, the pins and the staged CSVs belong to the old file's data
+        self._close_dialogs(); self._forget_pins_and_staging()
         # (a solvent belongs to the sample it was matched against, so the new
         # model starts without one and redraw() disables the checkbox again)
 
@@ -612,6 +613,7 @@ class TRESViewer(_MapFigure, _Export):
         if m.crop_wl is not None:
             m.crop_wl = (m.crop_wl[0] + delta, m.crop_wl[1] + delta)
         m.masks = [(a + delta, b + delta) for a, b in m.masks]
+        self._shift_pins(delta)         # the pins and the λ box likewise
         m.wl_offset = new
         m.rebuild()          # the wavelengths come straight off the file each time
         # the cursor follows its curve

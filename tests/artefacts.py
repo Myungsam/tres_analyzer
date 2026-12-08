@@ -377,14 +377,18 @@ def fit_arrays(res, prefix):
 
 
 def export_main(tag):
-    app.var_out_csv.set(True); app.var_out_opju.set(False)
     saves["path"] = os.path.join(OUT, f"{tag}.csv")
-    app.export_data()
+    if hasattr(app, "export_tres_csv"):         # 1.8: the same two files, without the tickboxes
+        app.export_tres_csv()
+    else:
+        app.var_out_csv.set(True); app.var_out_opju.set(False)
+        app.export_data()
     pump()
 
 
 def export_dialog(dlg, tag):
-    app.var_out_csv.set(True); app.var_out_opju.set(False)
+    if hasattr(app, "var_out_csv"):
+        app.var_out_csv.set(True); app.var_out_opju.set(False)
     saves["path"] = os.path.join(OUT, f"{tag}.csv")
     dlg.export_results()
     pump()
@@ -575,24 +579,29 @@ for n in sorted(cases):
     print(f"case {n:2d}: {len(arrays):2d} arrays, {time.perf_counter() - t:5.1f} s", flush=True)
 
 # ---- the .opju export path, on the recording stand-in ---------------------------------------
-log = []
-install_fake_origin(log)
-fresh(S)
-app.var_out_csv.set(False); app.var_out_opju.set(True)
-saves["path"] = os.path.join(OUT, "origin_main.opju")
-app.export_data(); pump()
-origin_log["main"] = list(log); log.clear()
-k = kinetics(E2)
-saves["path"] = os.path.join(OUT, "origin_kin.opju")
-k.export_results(); pump()
-origin_log["kinetics"] = list(log); log.clear()
-g = global_fit(E2, inf=True)
-saves["path"] = os.path.join(OUT, "origin_glob.opju")
-g.export_results(); pump()
-origin_log["global"] = list(log); log.clear()
-app.var_out_csv.set(True); app.var_out_opju.set(False)
-json.dump(origin_log, open(os.path.join(OUT, "origin_log.json"), "w", encoding="utf-8"), indent=0, ensure_ascii=False)
-print("origin log:", {k: len(v) for k, v in origin_log.items()}, flush=True)
+# (up to 1.7 only: 1.8 builds the .opju from staged CSVs over COM, checked by test_pins.py PIN-5)
+if not hasattr(app, "export_data"):
+    print("origin log: skipped - the originpro writer was replaced in 1.8", flush=True)
+else:
+    log = []
+    install_fake_origin(log)
+    fresh(S)
+    app.var_out_csv.set(False); app.var_out_opju.set(True)
+    saves["path"] = os.path.join(OUT, "origin_main.opju")
+    app.export_data(); pump()
+    origin_log["main"] = list(log); log.clear()
+    k = kinetics(E2)
+    saves["path"] = os.path.join(OUT, "origin_kin.opju")
+    k.export_results(); pump()
+    origin_log["kinetics"] = list(log); log.clear()
+    g = global_fit(E2, inf=True)
+    saves["path"] = os.path.join(OUT, "origin_glob.opju")
+    g.export_results(); pump()
+    origin_log["global"] = list(log); log.clear()
+    app.var_out_csv.set(True); app.var_out_opju.set(False)
+    json.dump(origin_log, open(os.path.join(OUT, "origin_log.json"), "w", encoding="utf-8"), indent=0,
+              ensure_ascii=False)
+    print("origin log:", {k: len(v) for k, v in origin_log.items()}, flush=True)
 
 # ---- FLIM processing on synthetic T3 records ---------------------------------------------------
 

@@ -12,7 +12,6 @@ from matplotlib.figure import Figure
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from ..origin import _origin_fill_table
 from ..fitting import FitStopped, fit_single_trace
 from ..theme import ACCENT, INK, INK_DIM, LINE, PANEL, PIN, px
 from ..ui import attach_toolbar, button, group, spin
@@ -106,7 +105,7 @@ class KineticsDialog(_FitDialog):
         sc.pack(side="left", padx=(4, 10))
         sc.bind("<<ComboboxSelected>>", lambda e: self._refresh_plot())
         self._run_buttons(run_row)
-        self._export_row(column, "(formats chosen in the main window)")
+        self._export_row(column, "(CSV; Export OPJU... in the main window adds it to the .opju)")
         self._report_box(column, height=12, width=48,
                          hint="Set up the fit on the left, then Run fit.")
 
@@ -385,7 +384,7 @@ class KineticsDialog(_FitDialog):
         return lines
 
     def export_results(self):
-        """Write the trace + fit + residual, honouring the main CSV/.opju ticks.
+        """Write the trace + fit + residual as CSV (staged for the .opju).
 
         One dataset ({stem}_kinetics): delay / data / fit / residual, with the
         fit parameters in the CSV preamble and the opju column comment.
@@ -407,12 +406,6 @@ class KineticsDialog(_FitDialog):
                           preamble, r, "delay_ps,data,fit,residual",
                           np.column_stack([t, y, fit, resid]))
 
-        def fill_ws(ws):
-            _origin_fill_table(ws, [t, y, fit, resid], [
-                ("Delay", "ps", comment),
-                ("Data", "a. u.", f"{r['_wl']:.2f} nm"),
-                ("Fit", "a. u.", ""),
-                ("Residual", "a. u.", "")])
-
         self.app.export_analysis(default_base, [
-            {"suffix": "kinetics", "csv": write_csv, "fill": fill_ws}], owner=self.win)
+            {"suffix": "kinetics", "csv": write_csv, "stage": "kinetics_fit",
+             "note": comment}], owner=self.win)

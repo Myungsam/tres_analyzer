@@ -213,11 +213,8 @@ class _AnalysisDialog:
         gc.collect()        # the cycles just cut loose, finalised here
 
     def _register_export(self, btn):
-        """An export button: blue, orange while the main window's ".opju" is
-        ticked (the viewer's ExportButtons keeps all of them in step)."""
-        reg = getattr(self.app, "_export_buttons", None)
-        if reg is not None:
-            return reg.add(btn)
+        """An export button: blue (it writes CSV; the main window's
+        "Export OPJU..." builds the Origin project from what was staged)."""
         btn.configure(style="Export.TButton")
         return btn
 

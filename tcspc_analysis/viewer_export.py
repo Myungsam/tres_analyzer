@@ -1,18 +1,16 @@
-"""The TRES tab's exports: picture, CSV, Origin project."""
-import contextlib
-import glob
+"""The TRES tab's exports: picture and CSV; each CSV is also staged for the
+Origin project that "Export OPJU..." writes (opju_export.py)."""
 import os
-import sys
 
 import numpy as np
 
 from matplotlib.figure import Figure
 
-import tkinter as tk
 from tkinter import filedialog, messagebox
 
 from .paths import user_dir
-from .origin import _origin_book1, _origin_fill_steady, _origin_fill_tres, _origin_sheet
+from .opju_export import OpjuDatasetDialog, stage as stage_opju
+from .pins import decay_table
 from .model import wavelength_grid
 from .theme import BG, INK, INK_FAINT, LINE, PANEL, shade_wl_masks
 
@@ -39,9 +37,10 @@ def _name_fonts():
 
 
 class _Export:
-    """Everything the TRES tab writes: the map picture, the map and
-    steady-state CSV, the Origin project, and the path the fit windows'
-    exports take. Part of TRESViewer (viewer.py).
+    """Everything the TRES tab writes: the map picture, the CSVs of the map,
+    the pinned decays and the EADS (each staged for the Origin project), the
+    path the fit windows' exports take, and the window that writes the .opju.
+    Part of TRESViewer (viewer.py).
     """
 
     # -- export -----------------------------------------------------------
@@ -206,11 +205,12 @@ class _Export:
             fh.write("time_ps\\wavelength_nm," + ",".join(f"{w:g}" for w in wls) + "\n")
             np.savetxt(fh, np.column_stack([times, Z]), delimiter=",", fmt=CSV_NUMBER)
 
-    # -- combined data export: TRES map + steady state, CSV and/or .opju ----
+    # -- CSV exports, each staged for the Origin project -------------------
     def _default_data_dir(self):
-        """The default home for exported data: the project's Data\\ folder,
-        or Documents\\TCSPC_analysis\\Data for a frozen build (see user_dir)."""
-        return os.path.join(user_dir(), "Data")
+        """The default home for exported data: the project's Data\\exports\\
+        folder, or Documents\\TCSPC_analysis\\Data\\exports for a frozen
+        build (see user_dir)."""
+        return os.path.join(user_dir(), "Data", "exports")
 
     def _map_arrays_full(self):
         """The whole map as (wavelengths, times, Z[time, wavelength]); no zoom.
@@ -229,119 +229,198 @@ class _Export:
         norm = ss / peak if peak > 0 else np.zeros_like(ss)
         return m.wls.copy(), ss, norm
 
-    @contextlib.contextmanager
-    def _origin_busy(self, owner=None):
-        """Around the part of an export that drives Origin.
+    def _phu_stem(self):
+        return os.path.splitext(os.path.basename(self.model.phu["path"]))[0]
 
-        Origin is started and fed on the main thread, which can take many
-        seconds. Meanwhile no second export may start (the buttons, here and in
-        the analysis windows, come back to export_data / export_analysis, which
-        return at once), and the window - and ``owner``, the analysis window
-        that asked - shows a busy cursor and a line saying what is going on.
-        Only pending redraws are flushed (update_idletasks): update() would
-        also run whatever else is queued, in the middle of the export.
-        """
-        wins = [self.win] + ([owner] if owner not in (None, self.win) else [])
-        info = self.var_meta.get()
-        self._exporting = True
+    def _ask_csv_stem(self, title, default_stem, suffixes, owner=None):
+        """Ask for a base name; -> (folder, stem) or None. A name picked that
+        already ends in one of the ``suffixes`` (a file written before) loses
+        it, so every file of the export shares the stem."""
+        folder = self._default_data_dir()
         try:
-            self.btn_export.configure(state="disabled")
-            self.var_meta.set("Writing the .opju - Origin is being started, "
-                              "this can take a while ...")
-            for w in wins:
-                try:
-                    w.config(cursor="watch")
-                except tk.TclError:     # the analysis window was closed meanwhile
-                    pass
-            self.win.update_idletasks()
-            yield
-        finally:
-            self._exporting = False
-            self.btn_export.configure(state="normal")
-            self.var_meta.set(info)
-            for w in wins:
-                try:
-                    w.config(cursor="")
-                except tk.TclError:         # the analysis window was closed
-                    pass
+            os.makedirs(folder, exist_ok=True)
+        except Exception:
+            folder = ""
+        chosen = filedialog.asksaveasfilename(
+            title=title, defaultextension=".csv", initialdir=folder or None,
+            initialfile=f"{default_stem}_{suffixes[0]}.csv", parent=owner or self.win,
+            filetypes=[("CSV data", "*.csv"), ("All files", "*.*")],
+            confirmoverwrite=False,     # asked below, for every file that is written
+        )
+        if not chosen:
+            return None
+        stem = os.path.splitext(os.path.basename(chosen))[0]
+        for suf in suffixes:
+            if stem.lower().endswith("_" + suf.lower()):
+                stem = stem[: -len(suf) - 1]
+                break
+        return os.path.dirname(chosen) or folder or ".", stem or default_stem
 
-    def export_data(self):
-        """Export the TRES map and the steady-state spectrum, always together.
-
-        The "CSV" and ".opju" tickboxes pick the output; at least one is
-        required. Both datasets go out in full - the whole record, not the
-        current zoom - so the archive does not depend on how the map is framed.
-        """
-        if self._exporting or self._busy_reading():
-            return
+    def _no_file(self):
+        if self._busy_reading():
+            return True
         if not self.model:
             messagebox.showinfo("No file loaded", "Load a .phu file first.", parent=self.win)
+            return True
+        return False
+
+    def _report_written(self, files, staged, owner=None):
+        text = "CSV\n    " + "\n    ".join(files)
+        if staged:
+            text += ("\n\nStaged for the Origin project: " + ", ".join(staged)
+                     + "\n(Export OPJU... writes the .opju)")
+        messagebox.showinfo("Export complete", text, parent=owner or self.win)
+        win = getattr(self, "_opju_win", None)
+        if win is not None and win.alive:
+            win.refresh()
+
+    def export_tres_csv(self):
+        """The TRES map and its steady-state spectrum, in full (the whole
+        processed record, not the zoom): {stem}_TRESmap.csv and
+        {stem}_steadystate.csv, both staged for the .opju."""
+        if self._no_file():
             return
-        want_csv = self.var_out_csv.get()
-        want_opju = self.var_out_opju.get()
-        if not (want_csv or want_opju):
-            messagebox.showwarning(
-                "No output selected",
-                "Tick at least one of CSV / .opju before exporting.", parent=self.win)
+        got = self._ask_csv_stem("Export TRES data as CSV", self._phu_stem(),
+                                 ["TRESmap", "steadystate"])
+        if not got:
             return
-
-        phu_base = os.path.splitext(os.path.basename(self.model.phu["path"]))[0]
-        # names the CSV files and the opju tabs - the same with and without CSV
-        stem = self._strip_export_suffix(phu_base) or phu_base
-        data_dir = self._default_data_dir()
-
-        # -- where the CSVs go (asked first so the opju name can follow it) --
-        tres_csv = steady_csv = None
-        if want_csv:
-            try:
-                os.makedirs(data_dir, exist_ok=True)
-            except Exception:
-                data_dir = ""
-            chosen = filedialog.asksaveasfilename(
-                title="Export data as CSV - choose a base name",
-                defaultextension=".csv", initialdir=data_dir or None,
-                initialfile=f"{phu_base}.csv",
-                filetypes=[("CSV data", "*.csv"), ("All files", "*.*")],
-                confirmoverwrite=False,     # that name is not written: see below
-            )
-            if not chosen:
-                return
-            stem = self._strip_export_suffix(
-                os.path.splitext(os.path.basename(chosen))[0]) or phu_base
-            folder = os.path.dirname(chosen) or data_dir or "."
-            tres_csv = os.path.join(folder, f"{stem}_TRESmap.csv")
-            steady_csv = os.path.join(folder, f"{stem}_steadystate.csv")
-            if not self._confirm_replace([tres_csv, steady_csv], self.win):
-                return
-
-        # -- which opju to write into --
-        opju_path = None
-        if want_opju:
-            opju_path = self._ask_opju_path(stem)
-            if not opju_path:
-                return
-
-        # -- do the work --
-        written = []
-        on_disk = []        # for the error box, should a later step fail
+        folder, stem = got
+        tres_csv = os.path.join(folder, f"{stem}_TRESmap.csv")
+        steady_csv = os.path.join(folder, f"{stem}_steadystate.csv")
+        if not self._confirm_replace([tres_csv, steady_csv], self.win):
+            return
+        on_disk = []
         try:
-            if want_csv:
-                wls, times, Z = self._map_arrays_full()
-                self._write_map_csv(tres_csv, wls, times, Z, zoomed=False)
-                on_disk.append(tres_csv)
-                self._write_steady_state_csv(steady_csv)
-                on_disk.append(steady_csv)
-                written.append(f"CSV\n    {tres_csv}\n    {steady_csv}")
-            if want_opju:
-                with self._origin_busy():
-                    tabs = self._write_opju(opju_path, stem)
-                written.append(f".opju  {opju_path}\n    tabs: "
-                               + ", ".join(tabs))
+            wls, times, Z = self._map_arrays_full()
+            self._write_map_csv(tres_csv, wls, times, Z, zoomed=False)
+            on_disk.append(tres_csv)
+            self._write_steady_state_csv(steady_csv)
+            on_disk.append(steady_csv)
         except Exception as exc:
             messagebox.showerror("Export failed", self._failure_text(exc, on_disk), parent=self.win)
             return
+        staged = []
+        if stage_opju(self, "TRES_map", tres_csv, f"{len(wls)} wavelengths x {len(times)} delays"):
+            staged.append("TRES_map")
+        if stage_opju(self, "steady_state", steady_csv, f"{len(wls)} wavelengths"):
+            staged.append("Steady_state")
+        self._report_written(on_disk, staged)
 
-        messagebox.showinfo("Export complete", "\n\n".join(written), parent=self.win)
+    def export_pins_csv(self):
+        """The pinned decays (and the solvent's, and the IRF) as one table:
+        {stem}_pinned_decays.csv, staged for the .opju."""
+        if self._no_file():
+            return
+        m = self.model
+        band = self._pin_band()
+        times, cols = decay_table(m, self.pins, *(band or (None, None)))
+        if not self.pins:
+            messagebox.showinfo("No pins", "Pin one or more decays first (Pin, under the map).",
+                                parent=self.win)
+            return
+        got = self._ask_csv_stem("Export pinned decays as CSV", self._phu_stem(),
+                                 ["pinned_decays"])
+        if not got:
+            return
+        folder, stem = got
+        path = os.path.join(folder, f"{stem}_pinned_decays.csv")
+        if not self._confirm_replace([path], self.win):
+            return
+        try:
+            self._write_decays_csv(path, times, cols)
+        except Exception as exc:
+            messagebox.showerror("Export failed", self._failure_text(exc, []), parent=self.win)
+            return
+        n = sum(c["kind"] == "pin" for c in cols)
+        staged = (["Decays"] if stage_opju(
+            self, "pinned_decays", path,
+            f"{n} pinned" + (" + solvent" if any(c["kind"] == "solvent" for c in cols) else ""))
+            else [])
+        self._report_written([path], staged)
+
+    def _write_decays_csv(self, path, times, cols):
+        m = self.model
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write("# pinned decays\n")
+            fh.write(f'# source: {m.phu["path"]}\n')
+            fh.write(f"# {self._export_note()}\n")
+            fh.write(f'# instrument: {m.phu["hw_type"]} SN {m.phu["serial"]}'
+                     f' - {m.phu["res_ps"]:g} ps native resolution\n')
+            fh.write("# values: counts per time bin, the mean of the curves inside each band"
+                     + (" (background subtracted)" if m.bg_spec is not None else "") + "\n")
+            fh.write("# band: curves within centre +/- width/2 on the measured grid "
+                     "(the nearest curve when none is inside)\n")
+            for c in cols:
+                what = {"pin": "sample", "solvent":
+                        f"solvent x{m.solvent_scale:g} as subtracted (at the band in the boxes)",
+                        "irf": "IRF curve, raw counts"}[c["kind"]]
+                fh.write(f'# {c["name"]}: {what}, {c["band"]}, {c["n"]} curve(s)\n')
+            fh.write("time_ps," + ",".join(c["name"] for c in cols) + "\n")
+            np.savetxt(fh, np.column_stack([times] + [c["values"] for c in cols]),
+                       delimiter=",", fmt=CSV_NUMBER)
+
+    def export_eads_csv(self):
+        """The EADS (and the DADS) of the last Global-analysis fit:
+        {stem}_EADS.csv and {stem}_DADS.csv, staged for the .opju."""
+        if self._no_file():
+            return
+        win = getattr(self, "_global_win", None)
+        if win is not None and win.alive and getattr(win, "_last", None) is not None:
+            win.export_results()
+            return
+        if self._ga_export is None:
+            messagebox.showinfo(
+                "No global analysis",
+                "Run a fit in Global analysis... first: its EADS are what this exports.",
+                parent=self.win)
+            return
+        base, parts = self._ga_export
+        self.export_analysis(base, parts)
+
+    def export_analysis(self, default_base, parts, owner=None):
+        """CSV export for an analysis window (and Export EADS CSV).
+
+        `parts` is a list of dicts, one per table:
+            {"suffix": str,          # names the file: {stem}_{suffix}.csv
+             "csv":   fn(path),      # writes that CSV
+             "stage": key}           # optional: staged for the .opju under this key
+        `owner` is the window that asked (its dialogs sit on it).
+        """
+        if self._busy_reading():
+            return
+        got = self._ask_csv_stem("Export results as CSV - choose a base name", default_base,
+                                 [p["suffix"] for p in parts], owner)
+        if not got:
+            return
+        folder, stem = got
+        files = [os.path.join(folder, f"{stem}_{p['suffix']}.csv") for p in parts]
+        if not self._confirm_replace(files, owner or self.win):
+            return
+        on_disk = []
+        try:
+            for p, fp in zip(parts, files):
+                p["csv"](fp)
+                on_disk.append(fp)
+        except Exception as exc:
+            messagebox.showerror("Export failed", self._failure_text(exc, on_disk),
+                                 parent=(owner or self.win))
+            return
+        staged = []
+        for p, fp in zip(parts, files):
+            key = p.get("stage")
+            if key and stage_opju(self, key, fp, p.get("note", "")):
+                staged.append(p["suffix"])
+        self._report_written(files, staged, owner)
+
+    def open_opju_window(self):
+        """Export OPJU...: the opju dataset info window (what is staged, Save)."""
+        if self._busy_reading():
+            return
+        win = self._opju_win
+        if win is not None and win.alive:
+            win.lift_and_refresh()
+            return
+        self._opju_win = OpjuDatasetDialog(self)
 
     @staticmethod
     def _confirm_replace(paths, parent=None):
@@ -365,226 +444,6 @@ class _Export:
             text += ("\n\nWritten before the failure:\n"
                      + "\n".join(f"    {p}" for p in on_disk))
         return text
-
-    @staticmethod
-    def _strip_export_suffix(name):
-        """Drop a trailing _TRESmap / _steadystate - the name of a file this
-        export wrote, picked as the base name - so both files share a stem.
-        Nothing shorter: a record called sample_TRES.phu keeps its name."""
-        for suf in ("_TRESmap", "_steadystate"):
-            if name.lower().endswith(suf.lower()):
-                return name[: -len(suf)]
-        return name
-
-    def _ask_opju_path(self, stem):
-        """Pick an existing .opju in the Data folder, or a new name to create.
-
-        Defaults to the project Data\\ folder. When it already holds .opju
-        files the dialog opens there so one can be selected (it is opened and
-        the data appended); otherwise a new file name is suggested. Overwrite
-        confirmation is off - selecting an existing project means "add to it".
-        """
-        data_dir = self._default_data_dir()
-        try:
-            os.makedirs(data_dir, exist_ok=True)
-        except Exception:
-            data_dir = ""
-        has_existing = bool(glob.glob(os.path.join(data_dir, "*.opju"))) if data_dir else False
-        title = ("Pick an existing .opju to add to, or type a new name"
-                 if has_existing else "New .opju file")
-        path = filedialog.asksaveasfilename(
-            title=title, defaultextension=".opju",
-            initialdir=data_dir or None,
-            initialfile=("" if has_existing else f"{stem}.opju"),
-            filetypes=[("Origin project", "*.opju"), ("All files", "*.*")],
-            confirmoverwrite=False,   # existing project is opened & appended, not clobbered
-        )
-        if not path:
-            return None
-        if not path.lower().endswith(".opju"):
-            path += ".opju"
-        return os.path.normpath(path)
-
-    @staticmethod
-    def _install_hint(packages):
-        """How to get missing packages: a pip line for this Python, or - in the
-        .exe, where nothing can be installed - what to do instead."""
-        if getattr(sys, "frozen", False):
-            return ("This build of the program does not contain them, and "
-                    "nothing can be added to it. Export as CSV instead, or run "
-                    "the program from source (see SETUP.md).")
-        return (f'Install into {sys.executable}:\n'
-                f'  "{sys.executable}" -m pip install {packages}')
-
-    def _opju_write_tabs(self, opju_path, tabs):
-        """Open (or create) opju_path, ensure a 'Book1' workbook, fill each tab.
-
-        `tabs` is a list of (tab_name, fill_fn); fill_fn(ws) writes one
-        worksheet (via the _origin_fill_* helpers). An existing project is
-        opened and the tabs added / overwritten; a new one is created when the
-        file is absent. Origin (originpro + pywin32) is only reached here, so a
-        machine without it can still run everything else. Returns the tab names.
-        """
-        try:
-            import pythoncom            # pywin32
-            import originpro as op      # launches Origin on first use
-        except ImportError as exc:
-            raise RuntimeError(
-                "Writing .opju needs OriginLab Origin plus the originpro and "
-                "pywin32 packages.\n"
-                + self._install_hint("originpro pywin32")) from exc
-
-        folder = os.path.dirname(opju_path)
-        exists = os.path.exists(opju_path)
-        try:
-            pythoncom.CoInitialize()
-            com_started = True
-        except Exception:
-            com_started = False         # e.g. already initialised in another mode
-        written = []
-        try:
-            if not exists and folder and not os.path.isdir(folder):
-                os.makedirs(folder, exist_ok=True)      # its own error, not Origin's
-            try:
-                if exists:
-                    if not op.open(opju_path):
-                        raise RuntimeError(f"Could not open the project: {opju_path}")
-                else:
-                    op.new()
-                wb = _origin_book1(op)
-            except RuntimeError:
-                raise
-            except Exception as exc:
-                # originpro only fails here, on its first real call, when there
-                # is no Origin to talk to - with a bare COM error
-                raise RuntimeError(
-                    "Origin could not be started or did not answer. The .opju "
-                    "export needs OriginLab Origin installed on this PC; CSV "
-                    "export works without it.\n\n"
-                    f"Details: {type(exc).__name__}: {exc}") from exc
-
-            for tab_name, fill_fn in tabs:
-                ws, _ = _origin_sheet(wb, tab_name, fresh=not exists)
-                fill_fn(ws)
-                written.append(tab_name)
-
-            if not op.save(opju_path):
-                raise RuntimeError(
-                    f"Could not save the project: {opju_path}\n"
-                    "(is it open in Origin, or the folder read-only?)")
-        finally:
-            try:
-                op.exit()
-            except Exception:
-                pass
-            if com_started:
-                try:
-                    pythoncom.CoUninitialize()
-                except Exception:
-                    pass
-        return written
-
-    def _write_opju(self, opju_path, stem):
-        """Write the map and spectrum into opju_path as two Book1 worksheets.
-
-        Reuses the "Book1 + one tab per dataset" layout of csv_to_opju.py via
-        _opju_write_tabs. Returns the two worksheet names.
-        """
-        wls, times, Z = self._map_arrays_full()
-        _, ss, norm = self._steady_arrays()
-        tres_tab = f"{stem}_TRESmap"
-        steady_tab = f"{stem}_steadystate"
-
-        # the wavelengths become per-column comments, matching the csv_to_opju
-        # layout
-        return tuple(self._opju_write_tabs(opju_path, [
-            (tres_tab, lambda ws: _origin_fill_tres(ws, times, Z, wls)),
-            (steady_tab, lambda ws: _origin_fill_steady(ws, wls, ss, norm, steady_tab)),
-        ]))
-
-    def export_analysis(self, default_base, parts, owner=None):
-        """CSV / .opju export for an analysis window, driven by the main tickboxes.
-
-        Kinetics and Global-analysis results go out through exactly the same
-        path as "Export data...": tick "CSV" on the main window to get CSV
-        files, tick ".opju" to add worksheet tabs to Book1 of an Origin
-        project (the one already holding the TRES map, if picked).
-
-        `parts` is a list of dicts, one per table:
-            {"suffix": str,          # names the file / tab: {stem}_{suffix}
-             "csv":   fn(path),      # writes that CSV
-             "fill":  fn(ws)}        # fills that opju worksheet
-        `owner` is the window that asked, for the busy cursor.
-        """
-        if self._exporting or self._busy_reading():
-            return
-        want_csv = self.var_out_csv.get()
-        want_opju = self.var_out_opju.get()
-        if not (want_csv or want_opju):
-            messagebox.showwarning(
-                "No output selected",
-                "Tick at least one of CSV / .opju before exporting.", parent=(owner or self.win))
-            return
-
-        data_dir = self._default_data_dir()
-        stem = default_base
-
-        # -- every name is asked first, so cancelling one writes nothing --
-        files = []
-        if want_csv:
-            try:
-                os.makedirs(data_dir, exist_ok=True)
-            except Exception:
-                data_dir = ""
-            chosen = filedialog.asksaveasfilename(
-                title="Export results as CSV - choose a base name",
-                defaultextension=".csv", initialdir=data_dir or None,
-                initialfile=f"{default_base}.csv",
-                filetypes=[("CSV data", "*.csv"), ("All files", "*.*")],
-                confirmoverwrite=False)
-            if not chosen:
-                return
-            base = os.path.splitext(os.path.basename(chosen))[0]
-            # drop a trailing _{suffix} the picker might have kept, so all
-            # parts share one stem
-            for p in parts:
-                suf = "_" + p["suffix"].lower()
-                if base.lower().endswith(suf):
-                    base = base[: -len(suf)]
-                    break
-            stem = base or default_base
-            folder = os.path.dirname(chosen) or data_dir or "."
-            files = [os.path.join(folder, f"{stem}_{p['suffix']}.csv") for p in parts]
-            if not self._confirm_replace(files, owner or self.win):
-                return
-        opju_path = None
-        if want_opju:
-            opju_path = self._ask_opju_path(stem)
-            if not opju_path:
-                return
-
-        written = []
-        on_disk = []        # for the error box, should a later step fail
-        try:
-            # -- CSV: one file per part, {stem}_{suffix}.csv --
-            if want_csv:
-                for p, fp in zip(parts, files):
-                    p["csv"](fp)
-                    on_disk.append(fp)
-                written.append("CSV\n    " + "\n    ".join(files))
-
-            # -- .opju: one worksheet tab per part, in Book1 --
-            if want_opju:
-                with self._origin_busy(owner):
-                    tabs = self._opju_write_tabs(
-                        opju_path,
-                        [(f"{stem}_{p['suffix']}", p["fill"]) for p in parts])
-                written.append(f".opju  {opju_path}\n    tabs: " + ", ".join(tabs))
-        except Exception as exc:
-            messagebox.showerror("Export failed", self._failure_text(exc, on_disk), parent=(owner or self.win))
-            return
-
-        messagebox.showinfo("Export complete", "\n\n".join(written), parent=(owner or self.win))
 
     def _write_steady_state_csv(self, path):
         """One row per wavelength: summed counts, and the same normalised to 1.

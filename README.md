@@ -7,6 +7,7 @@ PicoQuant PicoHarp 300 TCSPC 측정 파일을 후처리하는 Windows용 GUI 프
 - TRES 지도(파장 × 시간)와 steady-state 스펙트럼 보기, 배경 빼기, 파장 보정
 - 파장·시간 범위 자르기(Crop), solvent 측정 차감, 파장 대역 가리기(Mask)
 - 한 파장의 감쇠 피팅(Kinetics), 지도 전체의 global analysis(DADS·EADS)
+- 지도에서 고른 파장의 감쇠를 밴드 평균으로 고정(Pin)해 비교
 - CSV와 Origin `.opju`로 내보내기
 
 ![본 화면](docs/images/00_overview.png)
@@ -81,6 +82,7 @@ PicoQuant PicoHarp 300 TCSPC 측정 파일을 후처리하는 Windows용 GUI 프
 4. **Subtract background**: 곡선마다 **BG window:**(ps) 구간의 평균을 배경으로 보고 뺍니다. 기본 구간은 기록 시작부터 0–10,000 ps입니다. 구간은 펄스 앞에서 멈춥니다. IRF 봉우리보다 IRF 폭(FWHM)의 세 배(최소 시간 bin 하나) 앞선 지점이 10,000 ps보다 앞이면 거기서 끝나고, 정보 줄에 "(ends before IRF peak)"가 나옵니다. IRF가 없으면(곡선이 하나뿐이거나, 파일을 열 때 **First curve is IRF**가 꺼져 있거나, IRF 봉우리를 잴 수 없으면) 구간은 0–10,000 ps 그대로이고 펄스와 겹칠 수 있으니, 이런 파일에서는 구간을 확인하세요. 펄스 전 시간이 거의 남지 않으면 정보 줄에 경고("no pre-pulse region")가 나오니, 이때는 구간을 직접 적으세요. 직접 적은 구간이 가리키는 범위는 프로그램이 바꾸지 않으며, 다른 파일을 열면 다시 기본값에서 시작합니다. **t0 at IRF peak**를 켜면 칸에는 같은 구간이 옮겨진 숫자로 나옵니다(예에서는 −13496에서 −3496). 칸 아래의 주황색 정보 줄에 실제로 쓰인 구간(시간 bin 단위, 예에서는 `bg -13,496--3,480 ps`)과 평균값이 나옵니다. 레이저 펄스가 오기 전, 신호가 없는 구간을 고르세요. 구간에서 시료 자체의 배경(solvent를 빼기 전)이 1 count/bin 이상인데 지도의 60 % 넘게 0 아래로 내려가면, 같은 줄에 구간이 신호 위에 있는 것 같다는 경고가 나옵니다. solvent를 켠 상태라면 solvent 배율이 너무 큰 경우도 함께 짚습니다("solvent scale too high, or window on signal?"). 줄에 나오는 평균은 solvent를 뺀 뒤의 값이라 이보다 낮을 수 있습니다.
 5. **Offset:** 파일에 적힌 파장을 몇 nm 옮길지(분광기 보정) 정하고 **Apply offset**을 누릅니다. 기본값은 −50 nm이며, 값은 항상 파일의 파장에서부터 셉니다(두 번 눌러도 두 번 옮겨지지 않음).
 6. 가운데가 **TRES 지도**(가로 파장, 세로 시간, 색 = 카운트)입니다. 마우스를 올리면 그 자리의 감쇠(왼쪽 Decay)와 스펙트럼(아래 Spectrum)이 나오고, 클릭하면 그 자리에 고정됩니다(다시 클릭하면 풀림). 왼쪽 아래는 모든 시각을 더한 steady-state 스펙트럼입니다. 지도에서 드래그하면 확대, 오른쪽 클릭하면 원래대로 돌아갑니다.
+7. 그림 아래의 **Pin** 줄: 지도를 클릭하면 그 파장이 **λ:** 칸에 들어갑니다. 지도의 위치는 대략적이므로 칸에서 정확한 파장을 고치고, 옆의 **Band width:**(기본 10 nm)로 평균할 폭을 정합니다. **Pin**을 누르면 그 감쇠가 왼쪽 Decay 그림에 이름표(`550 nm (BW 10)`)와 함께 더해지고, **All of pin removed**는 고정한 감쇠를 모두 지웁니다. 자세한 것은 [7. 내보내기](#7-내보내기)의 Pin 설명을 보세요.
 
 <b>Colormap:</b>과 **Log color**는 색만 바꿉니다. 오른쪽 색 막대를 위아래로 드래그하면 대비가 바뀌고, **Auto contrast**나 색 막대 오른쪽 클릭으로 되돌립니다.
 
@@ -167,7 +169,7 @@ Apply 뒤의 본 화면입니다.
 3. **IRF (Gaussian)**: IRF를 가우시안으로 보고 쓰는 t₀와 FWHM입니다. 기본값은 IRF 곡선에서 잰 값이고 "fixed"가 켜져 있습니다. 끄면 함께 피팅합니다. <b>Stretched-IRF mode:</b>는 stretch를 켠 성분에만 쓰입니다. numerical은 IRF와 수치로 합성곱하고, skip은 합성곱하지 않는 대신 IRF 아래의 지연을 피팅에서 뺍니다.
 4. **Fit range (ps)**: 피팅에 쓸 시간 구간입니다. **Full**은 전체 구간입니다.
 5. **Run fit**(초록색)으로 피팅을 시작합니다. 피팅은 따로 돌기 때문에 그동안 창을 써도 되고, **Stop**(빨간색)으로 멈출 수 있습니다. **Reset**은 설정을 기본값으로 되돌립니다. <b>Time scale:</b>은 그래프의 시간축(Log/Linear)입니다.
-6. **Export** 묶음의 **Export results**(파란색, `.opju`를 체크하면 주황색): 데이터, 피팅, 잔차를 내보냅니다. 형식(CSV/.opju)은 본 화면의 체크로 정합니다([7. 내보내기](#7-내보내기)).
+6. **Export** 묶음의 **Export results**(파란색): 데이터, 피팅, 잔차를 CSV로 내보내고, `.opju`용으로 임시 저장합니다([7. 내보내기](#7-내보내기)).
 7. 결과 보고서: 수렴 여부, RMS, 성분별 τ와 진폭(A)이 나옵니다. τ가 허용 범위의 끝에 걸렸거나 진폭끼리 상쇄하는 등 주의할 점이 있으면 여기와 상태 줄에 적힙니다.
 
 예에서는 520 nm를 성분 3개로 피팅했습니다. RMS는 75.9, τ는 35.29, 270.1, 3335 ps입니다.
@@ -190,27 +192,27 @@ Kinetics 창처럼 왼쪽 칸에 **Fit setup** 묶음, **Export** 묶음, 결과
 
 예에서는 성분 3개로 피팅했습니다. RMS는 36.94, τ는 37.42, 315.72, 5890 ps입니다.
 
-**Export** 묶음의 **Export results**는 DADS와 EADS를 내보냅니다.
+**Export** 묶음의 **Export results**는 EADS와 DADS를 CSV로 내보냅니다. 본 화면의 **Export EADS CSV**도 같은 일을 하며, 창을 닫은 뒤에도 마지막 결과를 내보냅니다.
 
 ### 7. 내보내기
 
-![내보내기 버튼](docs/images/08_export.png)
+맨 위 줄 오른쪽에 내보내기 버튼이 있습니다. **Export TRES CSV**, **Export pins CSV**, **Export EADS CSV**(파란색)는 각각 CSV를 쓰고, 그 CSV를 Origin 프로젝트용으로 임시 저장합니다. **Export OPJU...**(주황색)는 임시 저장한 데이터로 새 `.opju`를 만듭니다. 1.7까지의 **Export data...**와 CSV, .opju 체크는 이 버튼들로 바뀌었습니다.
 
-1. **Export data...**(파란색, `.opju`를 체크하면 주황색)는 TRES 지도와 steady-state 스펙트럼을 함께 내보냅니다. 옆의 **CSV**, **.opju** 체크로 형식을 고르며, 이 체크는 Kinetics와 Global analysis 창의 Export results에도 그대로 쓰입니다. 지도는 화면의 확대와 상관없이 처리한 전체 범위가 나갑니다.
-2. Export data 왼쪽의 <b>Save map image...</b>는 지금 화면에 보이는(확대한 상태 그대로의) 지도를 PNG, PDF 또는 SVG로 저장합니다.
+**Pin: 고정한 감쇠.** 그림 아래 줄에서 **λ:**는 감쇠를 잡을 중심 파장, **Band width:**는 평균할 폭(nm)입니다. 측정 곡선은 분광기의 파장 격자(예: offset −50 nm를 적용한 2 nm 간격의 짝수 파장)에만 있으므로, 실제로 평균하는 곡선은 λ ± 폭/2 안에 있는 격자의 곡선입니다. 그래서 10 nm로 550 nm를 잡으면 546–554 nm의 곡선 5개(545, 555 nm는 측정되지 않음), 425 nm를 잡으면 420–430 nm의 곡선 6개를 평균합니다. 칸 옆의 주황색 글이 실제로 쓰는 범위와 곡선 수를 알려 주고, 지도에는 그 범위가 옅은 띠로, 고정한 파장은 위쪽 가장자리의 삼각형으로 나옵니다. 안에 곡선이 없을 만큼 좁으면 가장 가까운 곡선 하나를 쓰고, Mask로 가린 곡선은 빼고 평균합니다. Crop 창에서 solvent를 불러와 있으면, 같은 밴드의 solvent 감쇠(배율을 곱하고 배경을 뺀 값, 회색)가 늘 함께 나오며 **All of pin removed**로 지워지지 않습니다. 고정한 감쇠는 BIN이나 배경을 바꾸면 따라 바뀌고, OFFSET을 바꾸면 같은 곡선에 남도록 함께 옮겨지며, 다른 파일을 열면 지워집니다.
 
-CSV를 고르면 이름을 정하는 창이 뜹니다. 여기에 적은 이름(예: `sample_ex405nm`)에 뒤붙이를 붙여 다음 파일이 만들어집니다. 기본 폴더는 소스에서 실행하면 프로그램 폴더의 `Data`, 실행 파일이면 `문서\TCSPC_analysis\Data`입니다.
+| 버튼 | 파일 | 내용 | opju 시트 |
+|---|---|---|---|
+| Export TRES CSV | `이름_TRESmap.csv`, `이름_steadystate.csv` | 첫 열이 시간(ps), 첫 줄이 파장(nm)인 지도(화면 확대와 상관없이 전체 범위). steady-state는 `wavelength_nm, counts_sum, counts_norm` | TRES_map(contour 그래프), Steady_state |
+| Export pins CSV | `이름_pinned_decays.csv` | `time_ps`, solvent(있으면), 고정한 감쇠마다 한 열(열 이름 `550 nm (BW 10)`), IRF. 머리말에 열마다 실제 평균한 범위와 곡선 수 | Decays |
+| Export EADS CSV, Global analysis의 Export results | `이름_EADS.csv`, `이름_DADS.csv` | 첫 열이 파장, 그다음 열이 성분별 스펙트럼(열 이름에 τ) | EADS, DADS |
+| Kinetics의 Export results | `이름_kinetics.csv` | `delay_ps, data, fit, residual` | Kinetics_fit(있을 때만) |
 
-| 파일 | 어디서 | 내용 |
-|---|---|---|
-| `이름_TRESmap.csv` | 본 화면 Export data... | 첫 열이 시간(ps), 첫 줄이 파장(nm)인 지도. 값은 bin당 카운트(Subtract background와 Subtract solvent가 켜져 있으면 뺀 값) |
-| `이름_steadystate.csv` | 본 화면 Export data... | `wavelength_nm, counts_sum, counts_norm`: 모든 시각의 합과 그 최댓값으로 나눈 값 |
-| `이름_kinetics.csv` | Kinetics의 Export results | `delay_ps, data, fit, residual` |
-| `이름_DADS.csv`, `이름_EADS.csv` | Global analysis의 Export results | 첫 열이 파장, 그다음 열이 성분별 스펙트럼(열 이름에 τ) |
+이름을 정하는 창에 적은 이름(예: `sample_ex405nm`)에 뒤붙이를 붙여 파일이 만들어집니다. 기본 폴더는 소스에서 실행하면 프로그램 폴더의 `Data\exports`, 실행 파일이면 `문서\TCSPC_analysis\Data\exports`입니다. 모든 CSV는 `#`으로 시작하는 머리말 줄에 원본 파일의 전체 경로와 설정(bin, 배경 구간, offset, crop, mask, solvent와 배율)을 적습니다. 머리말을 건너뛰고 읽으려면 예를 들어 `pandas.read_csv(경로, comment="#")`를 쓰세요. <b>Save map image...</b>는 지금 화면에 보이는(확대한 상태 그대로의) 지도를 PNG, PDF 또는 SVG로 저장합니다.
 
-모든 CSV는 `#`으로 시작하는 머리말 줄에 원본 파일의 전체 경로와 설정(bin, 배경 구간, offset, crop, mask, solvent와 배율)을 적습니다. 지도와 steady-state 파일에는 장비와 일련번호도, 피팅 결과 파일에는 피팅 결과와 피팅 구간, 고정한 파라미터도 적힙니다. 머리말을 건너뛰고 읽으려면 예를 들어 `pandas.read_csv(경로, comment="#")`를 쓰세요.
+**Export OPJU...** 는 TA_Analyzer와 같은 방식입니다. **opju dataset info** 창이 열리고, 표에 시트마다 임시 저장된 CSV(Saved)와 아직 없는 것(그 데이터를 내보내는 버튼)이 나옵니다. **Save**를 누르고 저장할 이름을 정하면 설치된 Origin을 보이지 않게 띄워 새 프로젝트를 만듭니다. `Book1`에 시트 다섯 개(TRES_map, Steady_state, Decays, EADS, DADS, Kinetics fit을 내보냈으면 Kinetics_fit도)가 생기고, 데이터가 있는 시트마다 그래프가 만들어집니다. 데이터가 없는 시트는 비어 있습니다. 진행 상황은 창 아래에 나오고, 끝나면 창이 닫힙니다. **Cancel**은 임시 저장을 그대로 두고 창만 닫습니다. 임시 저장은 같은 항목을 다시 내보내면 마지막 것으로 바뀌고, 다른 `.phu`를 열면 비워집니다.
 
-**.opju**를 고르면 Origin 프로젝트를 고르는 창이 뜹니다. 있는 `.opju`를 고르면 거기에 더하고, 새 이름을 적으면 새로 만듭니다. 데이터는 프로젝트의 `Book1`에 `이름_TRESmap`, `이름_steadystate`(피팅 결과는 `이름_kinetics`, `이름_DADS`, `이름_EADS`) 시트로 들어갑니다. 이 기능은 **OriginLab Origin이 설치된 PC**에서만 동작합니다. Origin이 없으면 CSV로 내보내세요.
+- **OriginLab Origin(2018 이상)이 설치된 PC**와 `comtypes` 패키지가 필요합니다(`TCSPC_analysis.bat`이 설치합니다). Origin이 실행 중이면 저장하지 않으니, 작업을 저장하고 Origin을 모두 닫은 뒤 누르세요.
+- 그래프 모양: 기본은 Origin 자체의 contour, line 템플릿입니다. Origin에서 그래프를 원하는 모양으로 만든 뒤 그래프 템플릿(`.otpu`)으로 저장해 `tcspc_analysis\origin_templates\`에 `TRES_map.otpu`, `TRES_steady_state.otpu`, `TRES_decays.otpu`, `TRES_EADS.otpu`, `TRES_DADS.otpu`, `TRES_kinetics_fit.otpu`라는 이름으로 두면 그 템플릿을 씁니다.
 
 ## 마우스·키 조작
 
@@ -257,7 +259,7 @@ solvent는 bin 단위로 빼기 때문에 곡선 수, 파장, 시간 해상도, 
 1.6부터 Windows 화면 배율(125 %, 150 %)을 직접 처리합니다. 문제가 있으면 환경 변수 `TCSPC_DPI_AWARE=0`을 설정하고 실행하세요. 설정 방법은 [SETUP.md](SETUP.md)의 Troubleshooting에 있습니다.
 
 **`.opju` 내보내기가 실패합니다.**
-Origin이 설치되어 있어야 합니다. Origin이 시작되는 데 시간이 걸리는 동안 창이 잠시 응답하지 않을 수 있습니다. Origin이 없는 PC에서는 CSV로 내보내세요.
+Origin(2018 이상)이 설치되어 있어야 하고, 저장할 때 Origin이 실행 중이면 안 됩니다. opju dataset info 창 아래의 기록에 실패한 단계가 나옵니다. Origin이 없는 PC에서는 CSV로 내보내세요.
 
 ## 용어
 

@@ -462,12 +462,12 @@ class _MapFigure:
         # raw scatter peak is many times brighter than the emission, so scale it
         # to the map's brightest count (m.vmax): it then shares the panel's count
         # scale with the live decay instead of running off the axis.
+        self._irf_line = None
         if m.irf is not None and m.irf.max() > 0:
             irf_scaled = m.irf / m.irf.max() * m.vmax
-            self.ax_hist.plot(np.maximum(irf_scaled, 0.7), m.times, color="#8a93a2",
-                              lw=1.0, ls="--", alpha=0.65, label="IRF")
-            self.ax_hist.legend(loc="upper right", fontsize=7, frameon=False,
-                                handlelength=1.4, borderaxespad=0.3)
+            (self._irf_line,) = self.ax_hist.plot(
+                np.maximum(irf_scaled, 0.7), m.times, color="#8a93a2",
+                lw=1.0, ls="--", alpha=0.65, label="IRF")
         (self.ln_decay,) = self.ax_hist.plot([], [], lw=1.4, color=ACCENT, animated=True)
         self.hl_hist = self.ax_hist.axhline(np.nan, color=INK_DIM, lw=0.8, ls=":",
                                             alpha=0.55, animated=True)
@@ -478,6 +478,9 @@ class _MapFigure:
         self.ax_hist.set_ylabel("Time (ps)", fontsize=9)
         self.ax_hist.set_title("Decay", fontsize=9, loc="left", pad=4)
         self.ax_hist.grid(alpha=0.12, lw=0.5, color=INK_FAINT)
+        # the pinned decays, the solvent and the legend (drawn again on their own
+        # whenever a pin or the boxes change: _draw_pins)
+        self._pin_artists = []
 
         # ---- spectrum (bottom, wavelength shared with the map) ----
         # backdrop: the band shape of all delays together, scaled to the panel
@@ -579,6 +582,8 @@ class _MapFigure:
             ax.yaxis.label.set_color(INK_FAINT)
             for title in (ax.title, ax._left_title, ax._right_title):
                 title.set_color(INK_DIM)
+
+        self._draw_pins(draw=False)
 
         # ---- zoom: applied last, the shared axes follow ----
         # The axes were cleared and drawn anew: what the toolbar remembered
@@ -818,6 +823,9 @@ class _MapFigure:
             self.cursor = hit
             self.pinned = True
         self.update_cursor()
+        if self.pinned and self.cursor:
+            # the clicked wavelength is where the next Pin captures
+            self.set_pin_wavelength(float(self.model.wls[self.cursor[0]]))
 
     def on_leave(self, event):
         if self._drag is not None or self.toolbar.dragging():

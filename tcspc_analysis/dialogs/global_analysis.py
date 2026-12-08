@@ -13,7 +13,6 @@ from matplotlib.gridspec import GridSpec
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from ..origin import _origin_fill_table
 from ..fitting import GlobalAnalysisStopped, compute_eads_from_dads, fit_global_analysis
 from ..model import wavelength_grid
 from ..theme import ACCENT, INK, INK_DIM, INK_FAINT, LINE, PANEL, px
@@ -92,7 +91,7 @@ class GlobalAnalysisDialog(_FitDialog):
 
         btns = ttk.Frame(left); btns.pack(fill="x", pady=(2, 6))
         self._run_buttons(btns)
-        self._export_row(column, "(DADS + EADS; formats chosen in the main window)")
+        self._export_row(column, "(EADS + DADS as CSV; Export OPJU... in the main window adds them to the .opju)")
         self._report_box(column, height=14, width=42,
                          hint="Results will appear here after fitting.")
 
@@ -326,6 +325,9 @@ class GlobalAnalysisDialog(_FitDialog):
         res["_eads"] = eads
         res["_eads_note"] = note
         res["_tau_sorted"] = tau_sorted
+        # the main window's "Export EADS CSV" writes this result, also after
+        # this window is closed
+        self.app._ga_export = self._export_parts(res)
         self._report_global(res)
         self._finish_run(f"Fit done - RMS = {res['info']['rms']:.4g} "
                          f"({res['info']['iters']} iterations)"
@@ -493,20 +495,13 @@ class GlobalAnalysisDialog(_FitDialog):
             lines.append("offset: tau = inf")
         return lines
 
-    def export_results(self):
-        """Write DADS + EADS, honouring the main window's CSV / .opju ticks.
-
-        Two datasets ({stem}_DADS, {stem}_EADS): wavelength + one amplitude
-        column per lifetime component, with the fit parameters in the CSV
-        preamble and the opju column comments. Same path as "Export data..."
-        so the tabs land in Book1 alongside the TRES map.
-        """
-        if self._last is None:
-            messagebox.showwarning("No fit", "Run the fit first.", parent=self.win)
-            return
-        res = self._last
-        phu_base = os.path.splitext(os.path.basename(self.model.phu["path"]))[0]
-        default_base = phu_base            # suffixes "DADS"/"EADS" complete the names
+    def _export_parts(self, res):
+        """(default base name, parts) of export_analysis for the result ``res``:
+        {stem}_EADS and {stem}_DADS, wavelength + one amplitude column per
+        lifetime component, the fit parameters in the CSV preamble. Both are
+        staged for the Origin project."""
+        source = self.model.phu["path"]
+        default_base = os.path.splitext(os.path.basename(source))[0]
         wl = np.asarray(self._fit_wls)
         A = np.asarray(res["A"])
         eads = None if res["_eads"] is None else np.asarray(res["_eads"])
@@ -518,22 +513,24 @@ class GlobalAnalysisDialog(_FitDialog):
 
         def make_csv(S, labels, kind):
             def _w(path):
-                write_fit_csv(path, f"global analysis - {kind}", self.model.phu["path"],
+                write_fit_csv(path, f"global analysis - {kind}", source,
                               preamble, res,
                               "wavelength_nm," + ",".join(f"{kind}_{lb}" for lb in labels),
                               np.column_stack([wl, S]))
             return _w
 
-        def make_fill(S, labels, kind):
-            def _f(ws):
-                specs = [("Wavelength", "nm", "")]
-                specs += [(kind, "a. u.", f"tau={lb}") for lb in labels]
-                _origin_fill_table(ws, [wl] + [S[:, j] for j in range(len(labels))], specs)
-            return _f
-
-        items = [{"suffix": "DADS", "csv": make_csv(A, dads_labels, "DADS"),
-                  "fill": make_fill(A, dads_labels, "DADS")}]
+        items = []
         if eads is not None:
             items.append({"suffix": "EADS", "csv": make_csv(eads, eads_labels, "EADS"),
-                          "fill": make_fill(eads, eads_labels, "EADS")})
-        self.app.export_analysis(default_base, items, owner=self.win)
+                          "stage": "EADS", "note": f"{len(eads_labels)} components"})
+        items.append({"suffix": "DADS", "csv": make_csv(A, dads_labels, "DADS"),
+                      "stage": "DADS", "note": f"{len(dads_labels)} components"})
+        return default_base, items
+
+    def export_results(self):
+        """Write EADS + DADS as CSV (and stage them for the .opju)."""
+        if self._last is None:
+            messagebox.showwarning("No fit", "Run the fit first.", parent=self.win)
+            return
+        base, items = self._export_parts(self._last)
+        self.app.export_analysis(base, items, owner=self.win)

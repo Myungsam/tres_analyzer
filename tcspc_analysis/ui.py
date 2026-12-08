@@ -200,35 +200,3 @@ def attach_toolbar(canvas, master, before=None, on_home=None, on_nav=None):
     else:
         tb.pack(side="top", fill="x")
     return tb
-
-
-class ExportButtons:
-    """The buttons that export data: blue, orange while ``var_opju`` is ticked.
-
-    One trace on the variable restyles every button added; a button whose
-    window was closed is dropped on the way.
-    """
-
-    def __init__(self, var_opju):
-        self.var = var_opju
-        self.buttons = []
-        var_opju.trace_add("write", lambda *args: self.restyle())
-
-    def style(self):
-        return "Opju.TButton" if self.var.get() else "Export.TButton"
-
-    def add(self, btn):
-        self.buttons.append(btn)
-        btn.configure(style=self.style())
-        return btn
-
-    def restyle(self):
-        style, alive = self.style(), []
-        for btn in self.buttons:
-            try:
-                if btn.winfo_exists():
-                    btn.configure(style=style)
-                    alive.append(btn)
-            except tk.TclError:
-                pass
-        self.buttons = alive

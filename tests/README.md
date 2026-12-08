@@ -46,6 +46,7 @@ export TCL_LIBRARY="$BASE/tcl/tcl8.6" TK_LIBRARY="$BASE/tcl/tk8.6" PYTHONIOENCOD
 | `test_g1.py` – `test_g12.py`, `test_dpi.py` | 1.6에서 고친 리뷰 항목마다 한 구역(`section("A-13")`처럼 항목 ID로 고름). `test_g12.py`는 최종 리뷰의 지적 |
 | `test_v17.py`, `ui_inventory.py` | 1.7에서 바꾼 것: 배경 구간의 기본값(`BG-…`), BIN 잠금(`BIN-…`), 새 화면(`UI-…`, `FLIM`). `UI-8`은 1.6의 창마다 모든 조작 요소와 그 변수·명령·이벤트 연결이 1.7에도 있는지 `ui_inventory.py`로 비교함(1.6 코드는 git의 `4dfd887`에서 꺼냄, `TCSPC_V16_ROOT`로 다른 폴더 지정 가능) |
 | `test_scatter.py` | 용매 산란(Rayleigh·Raman) 제거와 용매 데이터베이스(`SC-…`). 합성 파일로 돌아 측정 파일이 필요 없음 |
+| `test_pins.py` | 그림 아래의 Pin 줄(밴드 규칙, 고정한 decay, 용매 decay), 새 CSV 내보내기와 임시 저장, Origin 대역 객체로 돌리는 `.opju` 만들기, opju dataset info 창(`PIN-…`). 합성 파일로 돌고 Origin이 필요 없음 |
 | `check_doc.py`, `sync_doc_ranges.py` | `ARCHITECTURE.md`가 코드와 맞는지 / 모듈을 고친 뒤 문서의 줄 수를 맞추는 도구(직접 실행. `run_all.sh`는 돌리지 않음) |
 | `artefacts.py` | 여러 설정에서의 계산 배열, 내보낸 CSV, Origin에 넘기는 값, 창의 위젯과 그림을 한 폴더에 모으고 두 폴더를 비교 |
 | `launcher_check.ps1`, `launcher_step.ps1`, `smoke_entry.py` | `TCSPC_analysis.bat`을 새 환경을 포함한 네 가지 환경에서 실제로 실행(PowerShell에서 실행) |
@@ -70,6 +71,11 @@ export TCL_LIBRARY="$BASE/tcl/tcl8.6" TK_LIBRARY="$BASE/tcl/tk8.6" PYTHONIOENCOD
 
 `test_scatter.py`는 합성 `.phu`를 스스로 만들어 산란 모델, 용매 데이터베이스, `TRESModel`의 산란 제거, Scatter 창(SC-7, Tk 화면이 있을 때)을 확인합니다. `samples.json`이 필요 없고, 데이터베이스는 임시 폴더에 씁니다(`TCSPC_SOLVENT_DB`).
 
+`test_pins.py`도 합성 `.phu`로 돌고, `.opju` 만들기는 Origin의 COM 객체 대신 받은 명령을 기록하는 대역에 대해 확인합니다(실제 Origin에서의 확인은 따로 필요합니다).
+
 ```bash
 python -B tests/test_scatter.py
+python -B tests/test_pins.py
 ```
+
+1.8에서 "Export data..."와 CSV / .opju 체크, originpro로 쓰던 Origin 내보내기를 새 내보내기로 바꾸면서, 그 기능만 확인하던 항목(B-8, B-11, A-12, B-23, S-2, B-9, B-19, Q-2, B-20, D-27, FC-4)은 `_harness.RETIRED`에 이유와 함께 적어 `SKIP`으로 건너뜁니다.

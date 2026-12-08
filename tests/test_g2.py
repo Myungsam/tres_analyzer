@@ -341,8 +341,8 @@ if section("B-10"):
         real_ask_save = NEW.filedialog.asksaveasfilename
         NEW.filedialog.asksaveasfilename = lambda **kw: (asked.append(kw.get("title")), "")[1]
         try:
-            app.export_data(); app.save_map_image()
-            app.export_analysis("x", [{"suffix": "kinetics", "csv": lambda p: None, "fill": lambda ws: None}])
+            app.export_tres_csv(); app.save_map_image()
+            app.export_analysis("x", [{"suffix": "kinetics", "csv": lambda p: None}])
         finally:
             NEW.filedialog.asksaveasfilename = real_ask_save
         check("while reading: Export, Save image and a fit export open no save dialog and say why",
