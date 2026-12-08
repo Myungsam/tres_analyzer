@@ -9,7 +9,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 이 문서는 프로그램의 구성 요소와 그 사이의 데이터 흐름을 설명한다. 모든 다이어그램 아래에는 같은 내용을 표로 다시 적었다.
 
-- 대상: `tcspc_analysis/` 패키지 (파일 32개, 10,144줄)
+- 대상: `tcspc_analysis/` 패키지 (파일 35개, 11,320줄)
 - 실행: 프로젝트 폴더에서 `python -m tcspc_analysis [file.phu]`, 또는 같은 일을 하는 스크립트 `run_tcspc_analysis.py`
 - GUI: Tkinter(ttk) + matplotlib(TkAgg 백엔드)
 
@@ -31,7 +31,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `map_style.py` | 42 | 지도를 그리는 방식: Display 묶음의 컬러맵·스타일 목록(TA_Analyzer_rev5처럼 Heatmap / Filled contour와 Levels), 창과 저장 이미지가 함께 쓰는 그리기 | `CMAPS`, `STYLES`, `DEFAULT_LEVELS`, `contour_levels`, `draw_map` |
 | `pins.py` | 115 | 고정한 decay: 중심 파장 ± 밴드 폭/2 안에 있는 측정 곡선의 평균, 같은 밴드의 용매 decay, 내보낼 표 | `band_indices`, `band_label`, `sample_decay`, `solvent_decay`, `solvent_matrix`, `decay_table`, `pin_name` |
 | `opju_builder.py` | 554 | Origin 프로젝트 만들기: 설치된 Origin을 COM(`comtypes`)으로 띄워 임시 저장한 CSV마다 Book1 시트와 그래프를 만들고 저장 (TA_Analyzer_rev5의 `ta_opju_builder.py` 방식) | `build`, `Origin`, `running_origin`, `load_comtypes`, `read_csv`, `make_graph`, `prepare_templates` |
-| `model.py` | 447 | 모델: TRES 데이터의 리비닝, 자르기, solvent 차감, 마스크, 산란 제거, 배경 제거. solvent 파일 호환성 검사, 지도의 파장 축 배치 | `TRESModel`, `solvent_mismatch`, `wavelength_grid`, `BG_WINDOW_PS` |
+| `model.py` | 451 | 모델: TRES 데이터의 리비닝, 자르기, solvent 차감, 마스크, 산란 제거, 배경 제거. solvent 파일 호환성 검사, 지도의 파장 축 배치 | `TRESModel`, `solvent_mismatch`, `wavelength_grid`, `BG_WINDOW_PS` |
 | `theme.py` | 238 | 색상 상수(버튼 역할 색 포함), 이름 붙인 글꼴, ttk 테마와 역할별 버튼 스타일, 그림 축 꾸미기, 화면 배율 처리 | `apply_theme`, `shade_wl_masks`, `style_plot_ax`, `preview_norm_cmap`, `dpi_aware`, `ui_scale`, `px`, `scaled_geometry`, `ROLES`, `UI_FONT`, `FIXED_FONT` |
 | `ui.py` | 202 | 창들이 함께 쓰는 위젯 조각: 역할 색 버튼, 제목 있는 묶음, 화살표로 값을 바꾸는 숫자 칸, 그림 도구 막대 | `button`, `group`, `spin`, `NavToolbar`, `attach_toolbar` |
 | `flim.py` | 566 | FLIM PTU 처리(T3 레코드 읽기, 픽셀별 감쇠 큐브, 이미지 계산, GPU 감지)와 FLIM 탭 화면 | `load_ptu_records`, `process_records_cpu`, `process_records_gpu`, `compute_intensity`, `compute_lifetime_map`, `detect_gpu`, `start_gpu_detection`, `FLIMViewer` |
@@ -46,10 +46,12 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `dialogs/kinetics.py` | 411 | Kinetics 창 | `KineticsDialog` |
 | `dialogs/global_analysis.py` | 533 | Global analysis 창 | `GlobalAnalysisDialog` |
 | `dialogs/scatter.py` | 769 | Scatter 창: 밴드 찾기(펄스 스펙트럼 또는 FFT 산란 지수)·불러오기, 산란 피팅, 밴드 종류 표시, 지도에서 빼기, 용매 데이터베이스 저장·삭제 | `ScatterDialog`, `BandTable` |
-| `viewer_figure.py` | 919 | TRES 탭의 일부: 그림(지도, decay, spectrum, steady state, 컬러바)을 그리는 일과 마우스 조작(커서, 고정, 확대 사각형) | `_MapFigure` |
+| `viewer_figure.py` | 956 | TRES 탭의 일부: 그림(지도, decay, spectrum, steady state, 컬러바)을 그리는 일과 마우스 조작(커서, 고정, 확대 사각형) | `_MapFigure` |
 | `viewer_export.py` | 466 | TRES 탭의 일부: 지도 그림, TRES·pin CSV(각각 `.opju`용으로 임시 저장), 저장 창의 시작 폴더(`_save_dir`), 피팅 창의 내보내기가 거치는 경로, opju dataset info 창 열기 | `_Export`, `CSV_NUMBER` |
 | `viewer_pins.py` | 200 | TRES 탭의 일부: 그림 아래의 Pin 줄(Pin, All of pin removed, λ·밴드 폭 칸)과 Decay 패널의 고정한 decay·용매 decay, 지도 위의 밴드 표시 | `_Pins` |
-| `viewer.py` | 623 | TRES 탭: 설정 줄, 파일 열기, 설정 적용, 팝업 창 관리. 위 세 모듈의 클래스를 물려받음 | `TRESViewer` |
+| `fft.py` | 102 | 지도의 시간축 FFT(창 함수, 평균 빼기, 0 채우기 선택. FFT 보기는 그대로의 진폭 `raw_amplitude`) | `time_fft`, `raw_amplitude`, `frequency_index` |
+| `viewer_fft.py` | 391 | TRES 탭의 일부: FFT 보기(지도 오른쪽의 FFT 지도와 한 주파수의 단면). Scatter index를 켜면 `scatter_index`의 대역, 산란 지수, 밴드 종류와 Raman shift를 겹침 | `_FFTPanel` |
+| `viewer.py` | 625 | TRES 탭: 설정 줄, 파일 열기, 설정 적용, 팝업 창 관리. 위 네 모듈의 클래스를 물려받음 | `TRESViewer` |
 | `freezelog.py` | 216 | 멈춤 기록 | `FreezeLog` |
 | `app.py` | 84 | 창과 탭을 만들고 이벤트 루프 시작 | `main` |
 
@@ -57,7 +59,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 | 모듈 | 가져다 쓰는 모듈 |
 |---|---|
-| `version.py`, `paths.py`, `phu.py`, `util.py`, `fitting.py`, `theme.py`, `pins.py`, `map_style.py` | (패키지의 다른 모듈을 쓰지 않음) |
+| `version.py`, `paths.py`, `phu.py`, `util.py`, `fitting.py`, `theme.py`, `pins.py`, `map_style.py`, `fft.py` | (패키지의 다른 모듈을 쓰지 않음) |
 | `opju_builder.py` | `paths.py` |
 | `scatter.py` | `fitting.py`, `paths.py` |
 | `scatter_fft.py` | `fitting.py`, `scatter.py` |
@@ -76,8 +78,9 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `opju_export.py` | `opju_builder.py`, `theme.py`, `ui.py` |
 | `viewer_figure.py` | `map_style.py`, `util.py`, `theme.py`, `ui.py` |
 | `viewer_pins.py` | `pins.py`, `theme.py`, `ui.py` |
+| `viewer_fft.py` | `fft.py`, `fitting.py`, `scatter.py`, `scatter_fft.py`, `theme.py` |
 | `viewer_export.py` | `paths.py`, `map_style.py`, `model.py`, `theme.py`, `pins.py`, `opju_export.py` |
-| `viewer.py` | `phu.py`, `util.py`, `model.py`, `theme.py`, `ui.py`, `opju_export.py`, `viewer_figure.py`, `viewer_export.py`, `viewer_pins.py`, `dialogs/crop.py`, `dialogs/mask.py`, `dialogs/kinetics.py`, `dialogs/global_analysis.py`, `dialogs/scatter.py` |
+| `viewer.py` | `phu.py`, `util.py`, `model.py`, `theme.py`, `ui.py`, `opju_export.py`, `viewer_figure.py`, `viewer_export.py`, `viewer_pins.py`, `viewer_fft.py`, `dialogs/crop.py`, `dialogs/mask.py`, `dialogs/kinetics.py`, `dialogs/global_analysis.py`, `dialogs/scatter.py` |
 | `freezelog.py` | `version.py`, `paths.py` |
 | `app.py` | `version.py`, `paths.py`, `theme.py`, `flim.py`, `viewer.py`, `freezelog.py` |
 
@@ -532,6 +535,8 @@ flowchart TD
 | 가중 | Poisson 잡음은 한 행의 모든 주파수에서 그 행의 총 count만큼이므로 행마다 1/count. `amp_err`는 a의 1σ 잡음 |
 | 쓰임 | 밴드 찾기(`detect_bands_fft`)와 표시. 측정 IRF FWHM이 240–360 ps인 기록에서는 쓸 대역이 약 1–5 GHz뿐이라 약한 밴드는 `fit_scatter`보다 덜 빠지므로, 지도에서 빼는 데는 쓰지 않음 |
 | 섞임 | 발광이 펄스보다 δ만큼 늦거나 이르게 시작하면 그 발광의 약 δ/τ가 산란 지수에 섞임(시험 기록에서 4 ps, 2.5 ns: 0.16 %). 발광이 산란보다 수백 배 센 파장에서는 산란 지수가 산란을 가리키지 않음 |
+
+FFT 보기(`viewer_fft.py`)의 Scatter index는 같은 원본 count(`E_counts`)의 IRF 봉우리 −3 ns ~ +10 ns(`INDEX_BEFORE_PS`, `INDEX_AFTER_PS`)에서 `scatter_index`를 구해 모델 상태마다 한 번 보관하고(`fft_scatter_index`), `spectrum_bands`로 찾은 밴드의 종류와 Raman shift를 FFT 지도에 적는다. cm-1 axis는 단면이 지도와 파장 축을 함께 쓰므로 축을 바꾸지 않고 단면 아래쪽 안에 shift 눈금을 그린다.
 
 Scatter 창의 피팅은 Global analysis 창처럼 작업 스레드에서 돌고(`_FitDialog`의 큐와 Stop), 결과는 데이터, 산란 모델, 차감 후 지도, 펄스 동안의 스펙트럼, 가장 센 밴드의 감쇠로 보여 준다. 피팅이 끝나면 같은 지도에서 산란 지수도 구해 펄스 동안의 스펙트럼 그림에 점선으로 겹치고, 그림의 가로축을 파장과 Raman shift(cm⁻¹, 맞춘 Rayleigh 중심 기준) 사이에서 바꿀 수 있으며, 밴드마다 종류와 shift를 적는다. 보고서에는 밴드 종류, 알려진 용매 선, 다른 들뜸 항목과의 비교(`excitation_check`)가 나온다. 피팅에 넘기는 지도는 이미 뺀 산란을 되돌린 값(`E + S_scatter`)이므로 제거를 켠 채 다시 맞춰도 같은 데이터를 본다.
 

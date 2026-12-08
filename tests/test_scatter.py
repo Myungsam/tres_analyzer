@@ -511,6 +511,18 @@ if section("SC-7"):
         check("apply removes the scatter from the main map",
               np.nansum(np.abs(app.model.E)) < 0.1 * np.nansum(np.abs(raw)))
         check("Remove scatter is ticked", str(app.chk_scat.cget("state")) == "normal" and app.var_scat.get())
+        if hasattr(app, "var_fft_idx"):          # the FFT view (from PR 3 on)
+            app.var_fft.set(True); app.var_fft_idx.set(True); app.var_fft_cm.set(True)
+            app._on_fft_toggle()
+            pump(0.5)
+            got = app.fft_scatter_index()
+            check("FFT view: the scatter index finds Rayleigh and Raman in the raw counts",
+                  [b["kind"] for b in got.get("bands", [])] == ["rayleigh", "raman"], got.get("error", got.get("bands")))
+            check("FFT view: the shift counts from the Rayleigh line", app._fft_ref is not None
+                  and abs(app._fft_ref - (EXC + 0.4 + app.model.wl_offset)) < 1.5, app._fft_ref)
+            app.var_fft_idx.set(False); app.var_fft_cm.set(False); app.var_fft.set(False)
+            app._on_fft_toggle()
+            pump(0.2)
         check("the export note says so", "scatter removed" in app._export_note())
         app.var_scat.set(False)
         app.apply_params()

@@ -10,6 +10,15 @@ What is transformed is the counts as measured - the curves, time window and
 rebinning of the map, before solvent, scatter or background come off - and
 each curve is transformed whole, as it is: no mean taken off, no window, no
 padding (fft.raw_amplitude). Part of TRESViewer, like _MapFigure.
+
+"Scatter index" adds what scatter_fft.scatter_index finds in the same counts
+(between the IRF peak -3 ns and +10 ns, the Scatter window's fit range):
+the frequency band it uses (dotted lines on the FFT map), the pulse-shaped
+counts of each wavelength drawn on the section (scaled to it), and the bands
+found there with their kind (Rayleigh, Raman, instrument; scatter.band_kind)
+and Raman shift. "cm-1 axis" puts a Raman-shift scale (from the Rayleigh
+line, or the IRF curve's wavelength) inside the foot of the section and the
+shift in the read-out.
 """
 import numpy as np
 import tkinter as tk
@@ -19,13 +28,24 @@ from matplotlib.colors import LogNorm, Normalize
 from tkinter import ttk
 
 from .fft import frequency_index, raw_amplitude
+from .fitting import FitInputError
+from .scatter import irf_profile_of, raman_shift_cm1, spectrum_bands
+from .scatter_fft import scatter_index
 from .theme import BG, INK, INK_DIM, INK_FAINT, LINE, PIN, READOUT_BG, READOUT_FG
+
+
+INDEX_BEFORE_PS = 3000.0     # the scatter index looks at the IRF peak -3 ns ...
+INDEX_AFTER_PS = 10000.0     # ... to +10 ns, as the Scatter window's fit range does
 
 
 class _FFTPanel:
     fft_cursor = None        # (wi, fi) under the mouse / held on the FFT map
     fft_pinned = False
     _fft = None              # (freqs_ghz, A) of the model last drawn
+    _fft_index = None        # (key, result) of the scatter index last worked out
+    _fft_ref = None          # nm the Raman shift counts from, while the index or cm-1 axis is on
+
+    KIND_LABEL = {"rayleigh": "Rayleigh", "raman": "Raman", "instrument": "instr."}
 
     # -- controls (a line of the Display group) -----------------------------
     def _build_fft_controls(self, f, label, p):
@@ -34,6 +54,12 @@ class _FFTPanel:
                         command=self._on_fft_toggle).pack(side="left")
         self.var_fft_log = tk.BooleanVar(value=True)
         ttk.Checkbutton(f, text="FFT log", variable=self.var_fft_log,
+                        command=self._on_fft_toggle).pack(side="left", padx=(p(6), 0))
+        self.var_fft_idx = tk.BooleanVar(value=False)
+        ttk.Checkbutton(f, text="Scatter index", variable=self.var_fft_idx,
+                        command=self._on_fft_toggle).pack(side="left", padx=(p(6), 0))
+        self.var_fft_cm = tk.BooleanVar(value=False)
+        ttk.Checkbutton(f, text="cm-1 axis", variable=self.var_fft_cm,
                         command=self._on_fft_toggle).pack(side="left", padx=(p(6), 0))
 
     def fft_shown(self):
@@ -73,6 +99,111 @@ class _FFTPanel:
             return LogNorm(vmin=lo, vmax=hi), log
         hi = float(fin.max()) if len(fin) else 1.0
         return Normalize(vmin=0.0, vmax=max(hi, 1e-12)), log
+
+    # -- the scatter index ----------------------------------------------------
+    def fft_scatter_index(self):
+        """scatter_index of the counts the FFT view shows, and the bands in
+        it, worked out once per model state. -> dict (index, bands, ref) or
+        dict (error) when it cannot be had."""
+        m = self.model
+        key = (id(m.phu), m.rev, m.wl_offset)
+        if self._fft_index is not None and self._fft_index[0] == key:
+            return self._fft_index[1]
+        if m.irf_idx is None or not (m.irf_fwhm_ps and m.irf_fwhm_ps > 0):
+            out = {"error": "needs the IRF curve (First curve is IRF)"}
+        else:
+            try:
+                # the time range of the Scatter window's fit: IRF peak -3 to +10 ns
+                edges = m.t_edges_record()
+                sel = np.nonzero((edges[:-1] >= m.irf_peak_ps - INDEX_BEFORE_PS)
+                                 & (edges[1:] <= m.irf_peak_ps + INDEX_AFTER_PS))[0]
+                if sel.size < 8:
+                    raise FitInputError("too few time bins around the IRF peak")
+                i0, i1 = sel[0], sel[-1] + 1
+                idx = scatter_index(m.E_counts[:, i0:i1], edges[i0:i1 + 1], m.irf_peak_ps,
+                                    m.irf_fwhm_ps, irf_profile_of(m))
+                exc = m.irf_wl
+                bands = spectrum_bands(idx["amp"], m.wls, idx["t_ps"], idx["width_ps"], n_max=6,
+                                       excitation_nm=exc, err=5.0 * idx["amp_err"])
+                ray = [b for b in bands if b["kind"] == "rayleigh"]
+                ref = ray[0]["center_nm"] if ray else exc
+                out = {"index": idx, "bands": bands, "ref": ref}
+            except FitInputError as exc_:
+                out = {"error": str(exc_)}
+        self._fft_index = (key, out)
+        return out
+
+    def _fft_shift_ref(self):
+        """nm the Raman shift counts from: the Rayleigh line in the scatter
+        index, else the IRF curve's wavelength."""
+        m = self.model
+        if self.var_fft_idx.get():
+            got = self.fft_scatter_index()
+            if got.get("ref"):
+                return got["ref"]
+        return m.irf_wl
+
+    def _draw_fft_index(self, freqs, top, bot, log):
+        """The scatter index on the FFT map and its section."""
+        got = self.fft_scatter_index()
+        if "error" in got:
+            self.ax_fsec.text(0.015, 0.955, "Scatter index: " + got["error"],
+                              transform=self.ax_fsec.transAxes, ha="left", va="top",
+                              fontsize=8, color=INK_FAINT, wrap=True)
+            return
+        idx, bands = got["index"], got["bands"]
+        for f in (idx["f_lo_ghz"], idx["f_hi_ghz"]):
+            self.ax_fft.axhline(f, color="w", lw=0.8, ls=":", alpha=0.8)
+        a = np.where(np.isfinite(idx["amp"]), idx["amp"], np.nan)
+        peak = np.nanmax(a) if np.isfinite(a).any() else 0.0
+        if peak > 0:
+            scale = top / peak
+            y = a * scale
+            if log:
+                y = np.where(y > bot, y, np.nan)
+            self.ax_fsec.plot(self.model.wls, y, color=PIN, lw=1.1, ls="--",
+                              label=f"scatter index ({idx['f_lo_ghz']:.2g}-{idx['f_hi_ghz']:.2g} GHz)")
+        ref = got["ref"]
+        f_top = self.ax_fft.get_ylim()[1]
+        for b in bands:
+            c = b["center_nm"]
+            self.ax_fsec.axvline(c, color=LINE, lw=0.8, ls=":")
+            text = self.KIND_LABEL.get(b["kind"], b["kind"])
+            if ref and b["kind"] != "rayleigh":
+                text += f"\n{float(raman_shift_cm1(ref, c)):.0f} cm-1"
+            self.ax_fft.text(c, f_top * 0.985, text, ha="center", va="top", fontsize=7.5,
+                             color="w", clip_on=True,
+                             bbox=dict(boxstyle="round,pad=0.2", fc=READOUT_BG, ec="none", alpha=0.6))
+        leg = self.ax_fsec.legend(fontsize=7.5, loc="upper left", facecolor=BG, edgecolor=LINE)
+        for t in leg.get_texts():
+            t.set_color(INK_DIM)
+
+    def _draw_fft_cm_axis(self):
+        """The Raman shift as a scale inside the foot of the section (the
+        section shares its wavelength axis with the map, and the space above
+        it is the FFT map's): ticks every round number of cm-1."""
+        from matplotlib.ticker import MaxNLocator
+        from matplotlib.transforms import blended_transform_factory
+        self._fft_ref = None
+        if not self.var_fft_cm.get():
+            return
+        ref = self._fft_shift_ref()
+        if not ref:
+            return
+        self._fft_ref = ref
+        lo, hi = sorted(self.model.wl_edges)
+        s_lo, s_hi = (float(raman_shift_cm1(ref, w)) for w in (max(lo, 1e-3), hi))
+        ax = self.ax_fsec
+        tr = blended_transform_factory(ax.transData, ax.transAxes)
+        for v in MaxNLocator(nbins=7, steps=[1, 2, 2.5, 5, 10]).tick_values(s_lo, s_hi):
+            if not s_lo <= v <= s_hi or 1e7 / ref - v <= 0:
+                continue
+            x = 1e7 / (1e7 / ref - v)
+            ax.plot([x, x], [0.0, 0.035], color=INK_DIM, lw=0.8, transform=tr, clip_on=True)
+            ax.text(x, 0.045, f"{v:,.0f}", transform=tr, ha="center", va="bottom", fontsize=7,
+                    color=INK_DIM, clip_on=True)
+        ax.text(0.995, 0.11, f"cm-1 from {ref:.1f} nm", transform=ax.transAxes, ha="right",
+                va="bottom", fontsize=7, color=INK_DIM)
 
     # -- drawing --------------------------------------------------------------
     def _draw_fft(self):
@@ -140,6 +271,9 @@ class _FFTPanel:
         self.ax_fsec.set_ylabel("Amplitude", fontsize=9)
         self.ax_fsec.set_title("FFT section", fontsize=9, loc="left", pad=4)
         self.ax_fsec.grid(alpha=0.12, lw=0.5, color=INK_FAINT)
+        if self.var_fft_idx.get():
+            self._draw_fft_index(freqs, top, bot, log)
+        self._draw_fft_cm_axis()
 
         # ---- crosshair + read-out on the FFT map ----
         self.hl_fft = self.ax_fft.axhline(np.nan, color="w", lw=0.9, ls="--",
@@ -158,7 +292,9 @@ class _FFTPanel:
 
         # the frequency shown: the one held, else the first above zero
         n_f = len(freqs)
-        if self.fft_cursor is None or self.fft_cursor[1] >= n_f or self.fft_cursor[0] >= m.n_w:
+        wi = None if self.fft_cursor is None else self.fft_cursor[0]
+        if (self.fft_cursor is None or self.fft_cursor[1] >= n_f
+                or (wi is not None and wi >= m.n_w)):
             self.fft_cursor = (None, min(1, n_f - 1))
             self.fft_pinned = False
 
@@ -191,10 +327,12 @@ class _FFTPanel:
         else:
             wl = m.wls[wi]
             self.vl_fft.set_xdata([wl, wl])
+            shift = (f"\nshift{float(raman_shift_cm1(self._fft_ref, wl)):>9,.0f} cm-1"
+                     if self._fft_ref else "")
             self.txt_fft.set_text(
                 f"λ    {wl:>9,.0f} nm\n"
                 f"f    {f:>9.3g} GHz\n"
-                f"amp  {A[wi, fi]:>9.3g}"
+                f"amp  {A[wi, fi]:>9.3g}" + shift
                 + ("\nHELD - click to release" if self.fft_pinned else ""))
             self.txt_fft.set_color(PIN if self.fft_pinned else READOUT_FG)
 
