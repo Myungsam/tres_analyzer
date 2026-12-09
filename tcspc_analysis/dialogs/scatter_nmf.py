@@ -34,7 +34,7 @@ from ..theme import ACCENT, BG, INK, INK_DIM, INK_FAINT, LINE, PIN, px
 from ..ui import group, spin
 from .common import _style_analysis_ax, ink_legend, read_number
 
-METHODS = ("global fit (bands)", "NMF")
+METHODS = ("global fit (bands)", "NMF", "λ-FFT line fit (bands)")   # scatter_lfit.LFIT_METHOD
 NMF_KS = ("auto",) + tuple(str(k) for k in range(1, 9))
 COMP_COLOURS = (PIN, "tab:cyan", "tab:green", "tab:purple", "tab:olive", "tab:brown", "tab:pink", "tab:gray")
 
@@ -89,15 +89,15 @@ class _ScatterNMF:
                   justify="left").pack(anchor="w")
 
     def _on_method(self):
-        """Show the settings of the chosen method."""
+        """Show the settings of the chosen method (the line fit: the global
+        fit's and its own, scatter_lfit.py)."""
         nmf = self.nmf_method()
-        for gr in self._g_global:
+        for gr in self._g_global + [self._g_nmf, self._g_lfit]:
             gr.pack_forget()
-        self._g_nmf.pack_forget()
         if nmf:
             self._g_nmf.pack(fill="x", pady=(4, 0), before=self._g_range)
         else:
-            for gr in self._g_global:
+            for gr in self._g_global + ([self._g_lfit] if self.lfit_method() else []):
                 gr.pack(fill="x", pady=(4, 0), before=self._g_range)
         self.btn_save.configure(state="disabled")
         self.btn_apply.configure(state="disabled")

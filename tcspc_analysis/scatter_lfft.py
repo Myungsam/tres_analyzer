@@ -15,12 +15,23 @@ lines' edges, and noise. So, delay by delay and without any model of time:
   Scattered light has to follow the pulse; that shape is compared with the
   IRF's, and a band that lasts longer than the pulse is no scatter.
 
-It is for looking (the FFT view in the main window), not for taking the
-scatter out: on the measured solvents and a sample (2026-12-09) the
-Rayleigh line's time shape matched the IRF's (correlation 0.998 - 0.999 at
-375 and 405 nm), but removal with the measured shapes was no better than
-the global fit (-2.5 to +0.6 %p), worse at 485 nm, and the weak Raman and
-instrument lines hold too little above k_c to give a time shape.
+band_time_shapes is for looking (the FFT view in the main window): on the
+measured solvents and a sample (2026-12-09) the Rayleigh line's time shape
+matched the IRF's (correlation 0.998 - 0.999 at 375 and 405 nm), but
+removal with those smoothed shapes was no better than the global fit.
+
+* ``line_fit`` takes the scatter out (Scatter window, Method "lambda-FFT
+  line fit"): the bands' line shapes, high-passed the same way, fitted by
+  least squares to the sharp part of every spectrum at once - each band's
+  counts delay by delay, a(t), with no model of time - their centres moved
+  together to the least sharp residual, and the full lines times a(t)
+  subtracted. Checked 2026-12-09 on maps of real toluene scatter plus known
+  emission: instrument line 89 %, Rayleigh 88 - 92 %, Raman 74 - 83 %
+  recovered, no emission lost (global fit 77 / 91 / 38 - 81 %); on
+  naphophen (2 nm curves) the Raman line was not over-subtracted (global
+  fit 151 %). It fails on a 5 nm grid (Salophen: the lines are 2 - 3 curves
+  wide, too little is left above k_c) and where the emission has
+  structure of 12 nm or narrower next to a line; MAX_STEP_NM warns.
 
 Nothing here touches Tk. Times in ps of record time, k in 1/nm.
 """
@@ -204,3 +215,143 @@ def band_time_shapes(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, *,
         out.append(info)
     return {"k_lo": float(k_lo), "k_hi": float(k_hi), "n_k": int(sel.sum()), "bands": out}
 
+
+
+MAX_STEP_NM = 3.0     # line_fit warns on a coarser curve spacing
+REFINE_NM = 1.5       # line_fit moves each centre by up to this much ...
+REFINE_STEP_NM = 0.1  # ... in steps of this, two passes over the bands
+
+
+def _line_matrix(wls, bands, shifts):
+    return np.column_stack([band_line(wls, dict(b, center_nm=b["center_nm"] + d))
+                            for b, d in zip(bands, shifts)])
+
+
+def line_fit(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, *,
+             k_cut=K_CUT, refine_nm=REFINE_NM, step_nm=REFINE_STEP_NM, gate=True, stop=None):
+    """The scatter of ``bands`` measured from the sharp part of the map.
+
+    D        (n_w x n_t) counts, background off; NaN rows (masked) left out
+    bands    fitted bands (fit_scatter): center_nm, fwhm_nm, line shape,
+             t_ps, width_ps
+    The bands' lines (band_line, peak 1) and the map are high-passed alike
+    (split_sharp at ``k_cut``); a = lstsq(lines_sharp, map_sharp) gives every
+    band's counts at its line peak, delay by delay. With ``refine_nm`` > 0
+    each centre is moved, one band at a time and twice over, to the shift
+    (steps of ``step_nm``) that leaves the least sharp residual. With
+    ``gate`` a(t) is 0 outside t_ps - 3 IRF FWHM ... the later of t_ps + 4
+    IRF FWHM and where the band's fitted profile falls below 1 % of its peak
+    (only noise is there). -> dict:
+
+    S (n_w x n_t) the scatter, NaN on masked rows;  a (n_b x n_t), 0 for a
+    band outside the map (inside: per band);
+    lines (n_w x n_b);  shifts (nm, per band);  centers (nm);
+    corr (per band: a(t) against its fitted profile over the gate);
+    step (curve spacing, nm);  k_cut;  warnings
+    """
+    D = np.asarray(D, float)
+    wls = np.asarray(wls, float)
+    t_edges = np.asarray(t_edges, float)
+    if not bands:
+        raise FitInputError("There is no band to fit.")
+    step = _step(wls)
+    _, Y = split_sharp(D, wls, k_cut)
+    rows = np.isfinite(Y).all(axis=1)
+    Y = Y[rows]
+    shifts = [0.0] * len(bands)
+
+    inside = _line_matrix(wls, bands, shifts).max(axis=0) > 0
+    if not inside.any():
+        raise FitInputError("No band lies within the map's wavelengths.")
+    use = [j for j in range(len(bands)) if inside[j]]
+
+    def sharp_lines(sh):
+        L = _line_matrix(wls, bands, sh)
+        return L, _detrend_high(L[:, use], wls, k_cut)[rows]
+
+    def residual(sh):
+        _, A = sharp_lines(sh)
+        a, *_ = np.linalg.lstsq(A, Y, rcond=None)
+        return float(((Y - A @ a) ** 2).sum())
+
+    if refine_nm > 0 and step_nm > 0:
+        grid = np.arange(-refine_nm, refine_nm + 1e-9, step_nm)
+        for _ in range(2):
+            for j in use:
+                if stop is not None and stop.is_set():
+                    raise FitInputError("Stopped.")
+                best = None
+                for d in grid:
+                    sh = list(shifts); sh[j] = float(d)
+                    r = residual(sh)
+                    if best is None or r < best[0]:
+                        best = (r, float(d))
+                shifts[j] = best[1]
+    L, A = sharp_lines(shifts)
+    a = np.zeros((len(bands), D.shape[1]))
+    a[use] = np.linalg.lstsq(A, Y, rcond=None)[0]                   # (n_b, n_t)
+    tc = 0.5 * (t_edges[:-1] + t_edges[1:])
+    corr = []
+    for j, b in enumerate(bands):
+        g = band_time(t_edges, b["t_ps"], b["width_ps"], profile)
+        end = b["t_ps"] + GATE_AFTER * irf_fwhm_ps
+        if g.max() > 0:
+            end = max(end, float(tc[np.nonzero(g >= 0.01 * g.max())[0][-1]]))
+        on = (tc >= b["t_ps"] - GATE_BEFORE * irf_fwhm_ps) & (tc <= end)
+        if gate:
+            a[j, ~on] = 0.0
+        if not inside[j]:
+            corr.append(float("nan"))
+            continue
+        x, y = a[j, on], g[on]
+        corr.append(float(np.corrcoef(x, y)[0, 1]) if on.sum() > 2 and x.std() > 0 and y.std() > 0
+                    else float("nan"))
+    S = L @ a
+    S[~np.isfinite(D).all(axis=1)] = np.nan
+    warnings = []
+    if step > MAX_STEP_NM:
+        warnings.append(f"the curves are {step:g} nm apart: a scatter line is only a few curves wide "
+                        f"and too little of it is left above k_c; above {MAX_STEP_NM:g} nm this method "
+                        "was found to fail - use the global fit")
+    for j, b in enumerate(bands):
+        if not inside[j]:
+            warnings.append(f"band {j + 1} ({b['center_nm']:.1f} nm) lies outside the map: left out")
+            continue
+        if refine_nm > 0 and abs(shifts[j]) >= refine_nm - 1e-9:
+            warnings.append(f"band {j + 1} ({b['center_nm']:.1f} nm): the centre moved to its limit "
+                            f"({shifts[j]:+.1f} nm)")
+        if not corr[j] >= 0.9:
+            warnings.append(f"band {j + 1} ({b['center_nm']:.1f} nm): its counts a(t) do not follow the "
+                            f"pulse (correlation {corr[j]:.2f}) - not a scatter line, or too weak")
+    shifts = [round(d, 2) for d in shifts]
+    return {"S": S, "a": a, "lines": L, "shifts": shifts, "inside": [bool(x) for x in inside],
+            "centers": [b["center_nm"] + d for b, d in zip(bands, shifts)],
+            "corr": corr, "step": step, "k_cut": float(k_cut), "warnings": warnings}
+
+
+def _detrend_high(L, wls, k_cut):
+    """The sharp part of line shapes (split_sharp without the NaN handling)."""
+    k = k_axis(wls)
+    Y = _detrend(np.asarray(L, float))
+    return np.fft.irfft(np.fft.rfft(Y, axis=0) * _high_pass(k, k_cut)[:, None], n=Y.shape[0], axis=0)
+
+
+def sharp_left(D, S, wls, t_edges, bands, irf_fwhm_ps, k_cut=K_CUT):
+    """Per band, how much of the map's sharp part (split_sharp) is still
+    there after S is taken away: sqrt(sum sharp(D - S)^2 / sum sharp(D)^2)
+    over the band's cells - within max(4 nm, its FWHM) of the centre and
+    1.5 IRF FWHM of its time. Needs no model of the emission (an emission
+    broader than ~1 / k_cut has no sharp part): 0 is a line fully taken
+    out, ~ noise its floor, and above 1 a line taken out too strongly.
+    None for a band with no cells."""
+    _, s0 = split_sharp(D, wls, k_cut)
+    _, s1 = split_sharp(np.asarray(D, float) - np.nan_to_num(S), wls, k_cut)
+    wls = np.asarray(wls, float)
+    tc = 0.5 * (np.asarray(t_edges[:-1]) + np.asarray(t_edges[1:]))
+    out = []
+    for b in bands:
+        r = np.isfinite(s0).all(axis=1) & (np.abs(wls - b["center_nm"]) <= max(4.0, b.get("fwhm_nm", 4.0)))
+        t = np.abs(tc - b["t_ps"]) <= 1.5 * irf_fwhm_ps
+        den = float((s0[np.ix_(r, t)] ** 2).sum()) if r.any() and t.any() else 0.0
+        out.append(float(np.sqrt((s1[np.ix_(r, t)] ** 2).sum() / den)) if den > 0 else None)
+    return out

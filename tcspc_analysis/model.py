@@ -212,13 +212,14 @@ class TRESModel:
         if not self.scatter:
             return None
         profile = irf_profile_of(self) if self.scatter_shape == "irf" else None
-        # fitted bands, and components found by NMF (kind "nmf": a spectrum
-        # and a time shape of their own, nmf.component_map)
-        bands = [b for b in self.scatter if b.get("kind") != "nmf"]
+        # fitted bands, and components with a spectrum and a time shape of
+        # their own (nmf_w / nmf_h, nmf.component_map): found by NMF (kind
+        # "nmf") or by the lambda-FFT line fit (source "lfft")
+        bands = [b for b in self.scatter if "nmf_w" not in b]
         wls_rec, edges = self.wls - self.wl_offset, self.t_edges_record()
         S = scatter_map(bands, wls_rec, edges, profile)
         for c in self.scatter:
-            if c.get("kind") == "nmf":
+            if "nmf_w" in c:
                 S += component_map(c, wls_rec, edges)
         S[self.mask_rows, :] = np.nan
         return S

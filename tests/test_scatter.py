@@ -18,6 +18,8 @@ SC-10 Rayleigh / Raman / instrument labels, the listed solvent lines, the check 
 SC-12 the FFT views' numbers: the time-axis scatter index (the pulse-shaped part of each row without a
       lifetime model, bands found in it); the wavelength axis (the sharp part of each spectrum, the bands'
       time shapes without a time model, a line that lasts shows late counts)
+SC-13 the lambda-FFT line fit (Method of the Scatter window): on 2 nm curves it takes the lines out, leaves a
+      broad emission, finds centres put 1 nm off; on 5 nm curves it warns; bands outside the map are left out
 SC-7  the window (needs Tk and a display): detect, fit, save, load, apply, switch off in the main window
 """
 import os
@@ -481,6 +483,49 @@ if section("SC-12"):
           and _raises(lambda: lf.split_sharp(D, m.wls, k_cut=1.0), sc.FitInputError))
 
 
+if section("SC-13"):
+    rng = np.random.default_rng(3)
+    edges = np.arange(PEAK - 2000.0, PEAK + 8000.1, 8.0)
+    t = 0.5 * (edges[:-1] + edges[1:])
+
+    def made(step):
+        w = np.arange(400.0, 700.1, step)
+        g = sc.band_time(edges, PEAK, 300.0)
+        S = (1e6 * np.outer(sc.band_spectrum(w, EXC, 4.0), g)
+             + 6e4 * np.outer(sc.band_spectrum(w, RAMAN, 5.0), g))
+        em = np.where(t > PEAK, np.exp(-(t - PEAK) / 1500.0), 0.0)
+        em = np.convolve(em, g / g.sum())[:t.size]
+        F = 3e5 * np.outer(np.exp(-0.5 * ((w - 560.0) / 40.0) ** 2), em / em.sum())
+        return w, S, F, rng.poisson(S + F).astype(float)
+
+    w, S, F, D = made(2.0)
+    bands = [{"center_nm": c, "fwhm_nm": f, "t_ps": PEAK, "width_ps": 300.0, "kind": k}
+             for c, f, k in ((EXC, 4.0, "rayleigh"), (RAMAN, 5.0, "raman"))]
+    r = lf.line_fit(D, w, edges, bands, 300.0, refine_nm=0)
+    pulse = np.abs(t - PEAK) <= 450.0
+    got = [1 - np.abs(r["S"] - S)[np.abs(w - c) <= 8][:, pulse].sum() / S[np.abs(w - c) <= 8][:, pulse].sum()
+           for c in (EXC, RAMAN)]
+    check("2 nm curves: Rayleigh and Raman recovered (> 95 %, > 80 %)", got[0] > 0.95 and got[1] > 0.8, got)
+    em = (w >= 540.0) & (w <= 680.0)                                 # away from the lines
+    check("the broad emission is left (< 0.5 % of it taken)",
+          np.abs(r["S"][em]).sum() < 0.005 * F[em].sum(), np.abs(r["S"][em]).sum() / F[em].sum())
+    check("the counts follow the pulse (corr > 0.99), no warning",
+          min(r["corr"]) > 0.99 and not r["warnings"], (r["corr"], r["warnings"]))
+    off = [dict(b, center_nm=b["center_nm"] + 1.0) for b in bands]
+    r2 = lf.line_fit(D, w, edges, off, 300.0)
+    check("centres put 1 nm off are found again (within 0.3 nm)",
+          all(abs(d + 1.0) <= 0.3 for d in r2["shifts"]), r2["shifts"])
+    left = lf.sharp_left(D, r["S"], w, edges, bands, 300.0)
+    check("sharp_left: little of the lines' sharp part is left (< 20 %)", max(left) < 0.2, left)
+    w5, S5, F5, D5 = made(5.0)
+    r5 = lf.line_fit(D5, w5, edges, bands, 300.0, refine_nm=0)
+    check("5 nm curves: a warning", any("5 nm apart" in x for x in r5["warnings"]), r5["warnings"])
+    far = bands + [{"center_nm": 300.0, "fwhm_nm": 4.0, "t_ps": PEAK, "width_ps": 300.0, "kind": "instrument"}]
+    r3 = lf.line_fit(D, w, edges, far, 300.0, refine_nm=0)
+    check("a band outside the map is left out, the rest fitted as before",
+          r3["inside"] == [True, True, False] and not r3["a"][2].any()
+          and np.allclose(r3["S"], r["S"]), r3["warnings"])
+
 if section("SC-7"):
     try:
         import tkinter as tk
@@ -681,10 +726,35 @@ if section("SC-7"):
                 check("NMF removal takes counts off at the Rayleigh line and is stored as components",
                       m_.scatter_active and all(c.get("kind") == "nmf" for c in m_.scatter)
                       and np.nansum(before[ir]) - np.nansum(m_.E[ir]) > 0.5 * np.nansum(m_.S_scatter[ir]) > 0)
+            if len(METHODS) > 2:                         # Method λ-FFT line fit
+                w._clear_removal()
+                pump(0.2)
+                before = app.model.E.copy()
+                w.var_method.set(METHODS[2])
+                w._on_method()
+                pump(0.2)
+                check("Method λ-FFT: the bands and its own settings", bool(w._g_bands.winfo_manager())
+                      and w._g_lfit.winfo_manager() == "pack" and not w._g_nmf.winfo_manager())
+                w._load_entry()
+                w.var_taus.set("1000")
+                w.run_fit()
+                ok = wait(lambda: not w._running) and w._last is not None and w._last.get("_method") == "lfft"
+                txt = w.txt.get("1.0", "end")
+                check("λ-FFT run finishes and reports both methods' removal",
+                      ok and "λ-FFT line fit" in txt and "sharp left" in txt, txt[-1200:])
+                if ok:
+                    w._apply()
+                    pump(0.3)
+                    m_ = app.model
+                    ir = int(np.argmin(np.abs(m_.wls - (EXC + 0.4 + m_.wl_offset))))
+                    check("λ-FFT removal takes counts off at the Rayleigh line, stored with its own time shape",
+                          m_.scatter_active and all(c.get("source") == "lfft" for c in m_.scatter)
+                          and np.nansum(before[ir]) - np.nansum(m_.E[ir]) > 0.5 * np.nansum(m_.S_scatter[ir]) > 0)
             w.var_method.set(METHODS[0])
             w._on_method()
             pump(0.2)
-            check("back to the global fit: the bands are shown again", bool(w._g_bands.winfo_manager()))
+            check("back to the global fit: the bands are shown again", bool(w._g_bands.winfo_manager())
+                  and not w._g_lfit.winfo_manager())
         w._on_close()
         top.destroy()
         root.destroy()
