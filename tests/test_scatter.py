@@ -615,6 +615,19 @@ if section("SC-7"):
                           None if gw is None else gw.var_pca_hint.get())
                     if gw is not None:
                         gw._on_close()
+                    if len(FFT_AXES) > 3:        # the NMF view
+                        app.var_fft_axis.set(FFT_AXES[3])
+                        app.var_nmf_k.set("2")
+                        app._on_fft_axis()
+                        pump(0.5)
+                        got = app.nmf_result()
+                        check("NMF view: k from its box, spectra above, time shapes below, every start drawn",
+                              got.get("k") == 2 and app.ax_psc.get_visible() and not app.ax_fsec.get_visible()
+                              and len(app.ax_fft.get_lines()) == 2 * len(got["runs"])
+                              and len(app.ax_psc.get_lines()) >= 2 * len(got["runs"]),
+                              got.get("error", got.get("k")))
+                        app.var_nmf_k.set("auto")
+                        check("NMF k auto = the PCA count, at least 2", app.nmf_k() == max(2, app.pca_result()["n_sig"]))
                     app.var_fft_axis.set(FFT_AXES[0])
                     app._on_fft_axis()
                     pump(0.3)

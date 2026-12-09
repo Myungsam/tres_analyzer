@@ -30,8 +30,9 @@ holds it. With "Scatter index" on as well, the bands found by the index are
 labelled on that map, and an inset draws each band's time shape measured
 along the wavelength axis (scatter_lfft.band_time_shapes) against the IRF.
 
-"FFT axis: PCA" shows the principal components of the map instead
-(viewer_pca.py).
+"FFT axis: PCA" shows the principal components of the map instead,
+"NMF" its non-negative factors ("NMF k", auto: the PCA count) (both in
+viewer_pca.py).
 
 All of it is for looking: the Scatter window finds and takes out the
 scatter with its global fit and no FFT.
@@ -53,7 +54,8 @@ from .theme import BG, INK, INK_DIM, INK_FAINT, LINE, PIN, READOUT_BG, READOUT_F
 
 INDEX_BEFORE_PS = 3000.0     # the scatter index looks at the IRF peak -3 ns ...
 INDEX_AFTER_PS = 10000.0     # ... to +10 ns, as the Scatter window's fit range does
-FFT_AXES = ("time", "wavelength", "PCA")
+FFT_AXES = ("time", "wavelength", "PCA", "NMF")
+NMF_KS = ("auto", "1", "2", "3", "4", "5", "6")
 
 
 class _FFTPanel:
@@ -78,6 +80,11 @@ class _FFTPanel:
                           state="readonly")
         cb.pack(side="left", padx=(p(4), 0))
         cb.bind("<<ComboboxSelected>>", lambda e: self._on_fft_axis())
+        ttk.Label(f, text="NMF k:").pack(side="left", padx=(p(6), 0))
+        self.var_nmf_k = tk.StringVar(value=NMF_KS[0])
+        kb = ttk.Combobox(f, textvariable=self.var_nmf_k, values=NMF_KS, width=5, state="readonly")
+        kb.pack(side="left", padx=(p(2), 0))
+        kb.bind("<<ComboboxSelected>>", lambda e: self._on_fft_toggle())
         self.var_fft_log = tk.BooleanVar(value=True)
         ttk.Checkbutton(f, text="FFT log", variable=self.var_fft_log,
                         command=self._on_fft_toggle).pack(side="left", padx=(p(6), 0))
@@ -93,7 +100,7 @@ class _FFTPanel:
 
     def fft_axis(self):
         v = self.var_fft_axis.get()
-        return "wavelength" if v == FFT_AXES[1] else "pca" if v == FFT_AXES[2] else "time"
+        return {FFT_AXES[1]: "wavelength", FFT_AXES[2]: "pca", FFT_AXES[3]: "nmf"}.get(v, "time")
 
     def _on_fft_axis(self):
         self.fft_cursor = None         # (wi, fi) and (wi, ti) are not the same thing
@@ -271,10 +278,13 @@ class _FFTPanel:
             for s in ax.spines.values():
                 s.set_color(LINE)
             ax.tick_params(colors=INK_FAINT, labelsize=8, length=3)
-        if self.fft_axis() == "pca":
+        if self.fft_axis() in ("pca", "nmf"):
             self._fft = self._lfft = None
             self.fft_cursor = None
-            self._draw_pca()                # viewer_pca.py
+            if self.fft_axis() == "pca":
+                self._draw_pca()            # viewer_pca.py
+            else:
+                self._draw_nmf()            # viewer_pca.py
             return
         self.ax_psc.set_visible(False)
         if self.fft_axis() == "wavelength":

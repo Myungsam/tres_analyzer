@@ -228,11 +228,11 @@ class _MapFigure:
                     max(b.y0 - min(e.y0 for e in ext), half_h, 0.0),
                     max(max(e.y1 for e in ext) - b.y1, half_h, 0.0))
         names = ["ax_hist", "ax_map", "cax", "ax_rib", "ax_ss", "ax_spec"]
-        pca = self.fft_shown() and self.fft_axis() == "pca"
+        pca = self.fft_shown() and self.fft_axis() in ("pca", "nmf")
         if self.fft_shown():
             names += ["ax_fft", "cax_fft", "ax_fsec"]
         self._over = {name: over(getattr(self, name)) for name in names}
-        if pca:     # the PCA scores stand in the section's place
+        if pca:     # the PCA scores (NMF time shapes) stand in the section's place
             self._over["cax_fft"] = (0.0, 0.0, 0.0, 0.0)
             self._over["ax_fsec"] = over(self.ax_psc)
         return self._place_panels()

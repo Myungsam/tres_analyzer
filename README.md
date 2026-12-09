@@ -210,7 +210,7 @@ Kinetics 창처럼 왼쪽 칸에 **Fit setup** 묶음, **Export** 묶음, 결과
 
 예에서는 성분 3개로 피팅했습니다. RMS는 36.94, τ는 37.42, 315.72, 5890 ps입니다.
 
-Components 아래의 회색 문장은 지도의 주성분 분석(PCA)이 측정 count 잡음 위에서 찾은 성분 수입니다(예: `PCA suggests 4 components above the counting noise`). 성분 수를 정할 때 첫 짐작으로 쓰고, 산란과 IRF 어긋남도 성분으로 세므로 산란을 빼지 않은 지도에서는 수명 수보다 많게 나올 수 있습니다. 본 화면 Display 묶음의 **FFT / PCA view**를 켜고 축을 `PCA`로 고르면 TRES map 오른쪽에 성분 스펙트럼(loading, 설명량), 특이값과 잡음 경계, 그 아래에 성분별 시간 변화(score)가 나옵니다. 보는 용도이며 산란 빼기에는 쓰지 않습니다.
+Components 아래의 회색 문장은 지도의 주성분 분석(PCA)이 측정 count 잡음 위에서 찾은 성분 수입니다(예: `PCA suggests 4 components above the counting noise`). 성분 수를 정할 때 첫 짐작으로 쓰고, 산란과 IRF 어긋남도 성분으로 세므로 산란을 빼지 않은 지도에서는 수명 수보다 많게 나올 수 있습니다. 본 화면 Display 묶음의 **FFT / PCA view**를 켜고 축을 `PCA`로 고르면 TRES map 오른쪽에 성분 스펙트럼(loading, 설명량), 특이값과 잡음 경계, 그 아래에 성분별 시간 변화(score)가 나옵니다. 축을 `NMF`로 고르면 지도를 음수 없는 스펙트럼과 시간 모양으로 나눈 결과(비음수 행렬 분해)가 나옵니다. 성분 수는 옆의 **NMF k**(auto는 PCA 성분 수)입니다. NMF는 답이 하나로 정해지지 않을 수 있어 시작값 4개의 결과를 모두 그립니다. 굵은 선이 가장 잘 맞는 것이고, 얇은 선이 굵은 선과 갈라지는 성분은 데이터만으로 정해지지 않는 성분입니다. 둘 다 보는 용도이며 산란 빼기에는 쓰지 않습니다.
 
 **Export** 묶음의 **Export results**는 EADS와 DADS를 CSV로 내보냅니다. 이때 쓴 CSV는 Origin 프로젝트용으로도 임시 저장되므로, 창을 닫은 뒤 본 화면의 **Export OPJU...**로 `.opju`에 넣을 수 있습니다.
 
