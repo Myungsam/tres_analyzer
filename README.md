@@ -142,10 +142,10 @@ Apply 뒤의 본 화면입니다.
 
 1. 순수 용매의 `.phu`(예: DMSO, 405 nm 들뜸)를 엽니다. **First curve is IRF**가 켜져 있어야 측정 IRF 모양을 씁니다.
 2. **Excitation (nm):**을 확인합니다(기본값은 IRF 곡선의 파장. 지도 축의 nm로 적습니다).
-3. **Detect in this map**을 누르면 펄스 동안에만 있는 좁은 봉우리가 표에 채워집니다. 필요하면 **use**를 끄거나 **Add band**로 더합니다. **Detect from:**을 `FFT scatter index`로 바꾸면, 시간축 FFT로 파장마다 펄스 모양으로 들어온 count(산란 지수)를 구해 그 스펙트럼에서 봉우리를 찾습니다. 발광 수명을 몰라도 되지만, 발광이 산란보다 훨씬 센 파장에서는 쓸 수 없습니다.
+3. **Detect in this map**을 누르면 펄스 동안에만 있는 좁은 봉우리가 표에 채워집니다. 필요하면 **use**를 끄거나 **Add band**로 더합니다.
    표의 **kind**는 위치로 자동으로 정해집니다. 들뜸 ±5 nm는 `rayleigh`, 붉은 쪽 4000 cm⁻¹까지는 `raman`, 푸른 쪽이나 그보다 먼 곳은 `instrument`(분광기의 유령선 같은 장비 신호)입니다. 지금까지의 DMSO·toluene 기록에서 레이저보다 약 67–73 nm 짧은 쪽의 약한 밴드가 `instrument`입니다.
 4. 용매 자체의 약한 발광이 있으면 **τ start (ps):**에 시작 수명을 적습니다(없으면 칸을 비움). **Run fit**을 누릅니다.
-5. 보고서의 밴드 표(중심, FWHM, IRF 대비 시간 위치 Δt와 폭 w/IRF, Raman shift)와 오른쪽 그림(데이터, 산란 모델, 뺀 뒤)을 확인합니다. 아래 스펙트럼 그림에는 FFT 산란 지수가 점선으로 겹치고, **Spectrum axis:**로 가로축을 Raman shift(cm⁻¹)로 바꿀 수 있습니다. 보고서의 **labels**에는 밴드마다 종류와 shift, **Solvent:** 이름이 표에 있는 용매(DMSO, toluene, water, methanol, ethanol, acetonitrile, cyclohexane, chloroform)면 그 밴드가 덮는 알려진 Raman 선이 나옵니다. 같은 용매를 다른 들뜸 파장으로 저장해 두었으면, 밴드가 같은 Raman shift에 다시 나오는지(Raman) 레이저에서 같은 nm 거리에 나오는지(instrument)도 비교해 적습니다.
+5. 보고서의 밴드 표(중심, FWHM, IRF 대비 시간 위치 Δt와 폭 w/IRF, Raman shift)와 오른쪽 그림(데이터, 산란 모델, 뺀 뒤)을 확인합니다. 아래 스펙트럼 그림은 **Spectrum axis:**로 가로축을 Raman shift(cm⁻¹)로 바꿀 수 있습니다. 보고서의 **labels**에는 밴드마다 종류와 shift, **Solvent:** 이름이 표에 있는 용매(DMSO, toluene, water, methanol, ethanol, acetonitrile, cyclohexane, chloroform)면 그 밴드가 덮는 알려진 Raman 선이 나옵니다. 같은 용매를 다른 들뜸 파장으로 저장해 두었으면, 밴드가 같은 Raman shift에 다시 나오는지(Raman) 레이저에서 같은 nm 거리에 나오는지(instrument)도 비교해 적습니다.
 6. **Solvent:**에 이름을 적고 **Save fit**을 누르면 `solvent_scatter_db.json`(프로그램 폴더)에 저장됩니다. 같은 이름과 들뜸 파장의 항목은 덮어씁니다.
 
 **시료에 적용하기**
@@ -154,7 +154,6 @@ Apply 뒤의 본 화면입니다.
 2. **Database:**에서 용매를 고르고 **Load**를 누릅니다. 밴드가 시료의 IRF에 맞춰 채워지고, 중심 파장은 측정마다 조금씩 다를 수 있어 피팅에서 ±3 nm 안에서 다시 맞추고(**Centre may move by ±**), FWHM은 고정됩니다. 들뜸 파장이 다르면 Raman 밴드는 저장된 Raman shift 자리로 옮겨집니다.
 3. **τ start (ps):**에 시료 발광의 시작 수명을 적고 **Run fit**을 누릅니다. 산란의 세기(진폭)는 시료마다 새로 맞춥니다. **Line shape:**는 Load하면 `measured (from database)`가 됩니다. 용매를 맞출 때 잰 실제 선 모양(분광기 슬릿 함수와 날개 포함)을 그대로 옮겨 쓰므로 Gaussian보다 잘 빠집니다. **Weighting:**의 Poisson은 약한 밴드에 무게를 더 주지만, 지금까지의 용매 데이터에서는 오히려 덜 빠져서 기본값은 none입니다.
 4. 보고서의 **removal** 표에서 밴드마다 빠진 비율(removed), 잡음 때문에 그 이상은 뺄 수 없는 한계(noise allows), 뺀 뒤 스펙트럼이 0 아래로 처진 정도(dip below 0)를 확인합니다. removed가 한계보다 많이 낮거나 처짐이 2 %를 넘으면 경고가 함께 나옵니다.
-   보고서의 **λ-FFT time shapes**는 스펙트럼을 파장축으로 FFT해 넓은 발광(낮은 k)을 버리고 좁은 선(k ≥ **λ-FFT k ≥** 값, 기본 0.05/nm)만으로 잰 밴드마다의 시간 모양입니다. 시간 모델 없이 잰 것이라, IRF 모양과의 상관(corr), 폭 비(w/IRF), 늦게 남은 몫(late)으로 그 선이 정말 펄스를 따르는 산란인지 확인합니다. 센 밴드가 펄스보다 오래 남으면 경고가 나옵니다. **Time shape:**를 `λ-FFT measured`로 바꾸면 S/N 100 이상인 밴드는 잰 모양으로 빼고(나머지는 맞춘 IRF 모양), 그 제거율이 보고서 아래에 맞춘 모양의 값과 나란히 나옵니다. 지금까지의 DMSO·toluene 기록에서는 Rayleigh가 1 %p 안에서 같았고 485 nm에서는 잰 모양이 일그러져 쓰이지 않았으므로, 기본은 `fitted (IRF)`입니다.
 5. **Apply removal**을 누르면 본 화면의 지도에서 산란이 빠집니다. 본 화면 Solvent 묶음의 **Remove scatter**로 켜고 끌 수 있고, BIN, Crop, Offset을 바꿔도 같은 밴드가 새 격자에서 다시 계산됩니다. 내보낸 파일의 처리 조건 줄에 뺀 밴드의 파장이 적힙니다.
 
 ### 5. Kinetics: 한 파장의 감쇠 피팅

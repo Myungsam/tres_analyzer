@@ -8,8 +8,7 @@
 
 - Scatter 창(<b>Scatter...</b>): 용매의 Rayleigh·Raman 산란을 Gaussian 밴드 × 측정 IRF 모양(시간 폭은 IRF FWHM ±10 %)으로 시료 발광과 함께 전역 피팅하고 지도에서 뺌. 순수 용매의 피팅 결과(중심, Raman shift, FWHM, IRF 대비 시간 위치·폭, 상대 진폭)를 용매별 데이터베이스(`solvent_scatter_db.json`)에 저장하고, 시료에서 불러와 진폭만 새로 맞춰 뺌.
 - Scatter 창: 데이터베이스에 각 밴드의 측정한 선 모양을 함께 저장하고 시료에 그 모양을 씀(Line shape), Poisson 가중 선택(Weighting, 기본 none), 밴드마다 제거율·잡음 한계·음수 처짐을 보고서에 표시.
-- Scatter 창: 밴드 종류에 `instrument`(레이저보다 짧은 쪽이나 4000 cm⁻¹보다 먼 선) 추가, 보고서에 종류·알려진 용매 Raman 선·다른 들뜸 파장 항목과의 비교, 시간축 FFT 산란 지수로 밴드 찾기(Detect from), 스펙트럼 그림에 산란 지수와 Raman shift 축(Spectrum axis).
-- Scatter 창: 파장축 FFT(k ≥ 0.05/nm)로 밴드마다 시간 모양을 시간 모델 없이 재서 IRF 모양과 비교(보고서의 λ-FFT time shapes, 감쇠 그림의 점선), **Time shape:** `λ-FFT measured`로 그 모양을 써서 빼기(S/N 100 이상인 밴드만, 기본은 맞춘 IRF 모양).
+- Scatter 창: 밴드 종류에 `instrument`(레이저보다 짧은 쪽이나 4000 cm⁻¹보다 먼 선) 추가, 보고서에 종류·알려진 용매 Raman 선·다른 들뜸 파장 항목과의 비교, 스펙트럼 그림의 Raman shift 축(Spectrum axis).
 - 본 화면 Solvent 묶음에 **Remove scatter** 체크박스. 켜면 산란을 뺀 뒤 배경을 뺌. 처리 조건 줄에 뺀 밴드의 파장을 적음.
 
 ## 1.7에서 달라진 것
