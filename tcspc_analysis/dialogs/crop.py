@@ -79,10 +79,9 @@ class CropDialog(_CropView, _CropSlice, _CropSolvent, _AnalysisDialog):
         # main window shows afterwards.
         self._pv = TRESModel(m.phu)
 
-        # the solvent picked in this window and its scale - a preview until Apply
+        # the main window's solvent and its scale, as the preview uses them
         self._solvent = m.solvent
         self._scale = float(m.solvent_scale)
-        self._busy = False          # guards the slider <-> entry round trip
 
         wls = self._full.wls
         self.wl_full = (float(wls.min()), float(wls.max()))
@@ -97,7 +96,6 @@ class CropDialog(_CropView, _CropSlice, _CropSolvent, _AnalysisDialog):
         self.var_t_lo = tk.StringVar(value=f"{t0:g}")
         self.var_t_hi = tk.StringVar(value=f"{t1:g}")
         self.var_info = tk.StringVar(value="")
-        self.var_scale = tk.StringVar(value=f"{self._scale:g}")
         self.var_solv_name = tk.StringVar(value="")
         self._seen_t = (m.t_min_ps, m.t_max_ps)     # the model's range the boxes started from
         self._overlay = []      # transient rectangle / dim patches
@@ -123,6 +121,7 @@ class CropDialog(_CropView, _CropSlice, _CropSolvent, _AnalysisDialog):
         range in the boxes with it - as it moves the model's crop - so that it
         keeps framing the same curves."""
         m, f = self.model, self._full
+        self._sync_solvent_controls()       # (set in the main window and its Subtract solvent window)
         now = (m.first_is_irf, m.rebin, m.wl_offset)
         if now != (f.first_is_irf, f.rebin, f.wl_offset):
             delta = m.wl_offset - f.wl_offset
@@ -184,24 +183,13 @@ class CropDialog(_CropView, _CropSlice, _CropSolvent, _AnalysisDialog):
         ttk.Label(top, text="ps").pack(side="left", padx=(2, 4))
         button(top, "Full t", self._full_t, width=6).pack(side="left")
 
-        # -- solvent: file + scale. The slider covers 0-2; the box takes any
-        #    value >= 0, so a larger factor can still be typed.
+        # -- solvent: which one is in use (chosen, moved and scaled in the
+        #    Subtract solvent window); the preview shows the crop with it
         srow = group(self.win, "Solvent")
         srow.pack(fill="x", padx=8, pady=(0, 4))
-        button(srow, "Load solvent...", self._load_solvent).pack(side="left")
-        button(srow, "Clear", self._clear_solvent, width=6).pack(side="left", padx=(6, 8))
         ttk.Label(srow, textvariable=self.var_solv_name, style="Val.TLabel",
                   foreground=PIN).pack(side="left", padx=(0, 12))
-        ttk.Label(srow, text="Solvent scale:").pack(side="left", padx=(0, 5))
-        self.scale = ttk.Scale(srow, from_=0.0, to=2.0, length=150,
-                               command=self._on_slider)
-        self.scale.pack(side="left")
-        self.ent_scale = spin(srow, self.var_scale, 0.05, lo=0,
-                              on_change=self._on_scale_entry, width=7)
-        self.ent_scale.pack(side="left", padx=(6, 0))
-        self.ent_scale.bind("<Return>", lambda ev: self._on_scale_entry())
-        self.ent_scale.bind("<FocusOut>", lambda ev: self._on_scale_entry())
-        self._set_scale(self._scale)
+        button(srow, "Subtract solvent...", self.app.open_solvent).pack(side="right")
         self._sync_solvent_controls()
 
         # -- view: how the map is drawn, nothing more
@@ -344,11 +332,13 @@ class CropDialog(_CropView, _CropSlice, _CropSolvent, _AnalysisDialog):
         _configure() Apply uses, so "subtracted" is the steady-state panel of
         the main window after Apply. Returns the share of bins below 0.
         """
-        sv = self._solvent
-        key = (id(sv), self._scale) if sv is not None else None
+        sv, m = self._solvent, self.model
+        key = ((id(sv), self._scale, m.solvent_dwl_nm, m.solvent_dt_ps)
+               if sv is not None else None)
         if key != self._full_key:
             f = self._full
             f.solvent, f.solvent_scale, f.solvent_sub = sv, self._scale, sv is not None
+            f.solvent_dwl_nm, f.solvent_dt_ps = m.solvent_dwl_nm, m.solvent_dt_ps
             f.rebuild()
             self._full_key = key
             self._recolor()
@@ -423,8 +413,8 @@ class CropDialog(_CropView, _CropSlice, _CropSolvent, _AnalysisDialog):
                 else "NO CURVE in this range - nothing to keep")
         self.var_info.set(f"{kept},  {wl_lo:g}-{wl_hi:g} nm,  "
                           f"{t_lo:g}-{t_hi:g} ps"
-                          + (",  solvent subtraction is off in the main window (Apply leaves it off)"
-                             if self._left_off() else
+                          + (",  solvent subtraction is off in the main window"
+                             if self._solvent is not None and not self.model.solvent_sub else
                              "" if clipped is None else f",  {clipped:.0%} of bins below 0"))
         self.canvas.draw_idle()
 
@@ -593,14 +583,14 @@ class CropDialog(_CropView, _CropSlice, _CropSolvent, _AnalysisDialog):
             model.solvent_sub = sub and self._solvent is not None
 
     def _reset(self):
-        # the crop only: a solvent that was not applied yet stays a preview
         self._full_wl()
         self._full_t()
-        self._apply(with_solvent=False)
+        self._apply()
 
-    def _apply(self, with_solvent=True):
+    def _apply(self, with_solvent=False):
+        """The crop to the model. The solvent is the main window's (and its
+        Subtract solvent window's): Apply here leaves it as it is."""
         self._corner = None
-        self._on_scale_entry()      # a typed scale counts without Enter, too
         m = self.model
         box = self._read()
         if not self._curves_in(box[0], box[1]):
@@ -611,7 +601,7 @@ class CropDialog(_CropView, _CropSlice, _CropSolvent, _AnalysisDialog):
                 f"No curve lies between {box[0]:g} and {box[1]:g} nm. "
                 "Widen the wavelength range.", parent=self.win)
             return
-        self._configure(m, box, with_solvent=with_solvent, sub=not self._left_off())
+        self._configure(m, box, with_solvent=with_solvent, sub=m.solvent_sub)
         m.rebuild()
         # keep the main viewer's TIME END box and derived state consistent
         self.app.var_tmax.set(f"{m.t_max_ps:.0f}")

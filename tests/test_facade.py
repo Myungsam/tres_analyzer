@@ -30,20 +30,20 @@ import os as real_os                          # noqa: E402
 check("a name the package only imports is found too (shared library modules)",
       P.messagebox is tkinter.messagebox and P.os is real_os and P.np.__name__ == "numpy")
 check("holders() lists where a name lives",
-      P.holders("read_phu") == ["phu", "dialogs.crop_solvent", "viewer"]
+      P.holders("read_phu") == ["phu", "solvent_db", "viewer_solvent", "viewer"]
       and P.holders("fit_single_trace") == ["fitting", "dialogs.kinetics"]
       and P.holders("TRESViewer") == ["viewer", "app"]
       and P.holders("program_dir") == ["paths", "app"]       # D-28 (1.6): the window icon is found there
-      and P.holders("user_dir") == ["paths", "scatter", "opju_builder", "viewer_export", "freezelog"], str(P.holders("user_dir")))
+      and P.holders("user_dir") == ["paths", "scatter", "solvent_db", "opju_builder", "viewer_export", "freezelog"], str(P.holders("user_dir")))
 
 real = P.read_phu
 marker = object()
 P.read_phu = marker
 check("assigning a name replaces it in every module that holds it",
-      all(vars(mods[m])["read_phu"] is marker for m in ("phu", "dialogs.crop_solvent", "viewer")))
+      all(vars(mods[m])["read_phu"] is marker for m in ("phu", "solvent_db", "viewer_solvent", "viewer")))
 check("... and reads back as the replacement", P.read_phu is marker)
 P.read_phu = real
-check("... and can be put back", all(vars(mods[m])["read_phu"] is real for m in ("phu", "dialogs.crop_solvent", "viewer")))
+check("... and can be put back", all(vars(mods[m])["read_phu"] is real for m in ("phu", "solvent_db", "viewer_solvent", "viewer")))
 
 called = []
 real_fit = P.fit_single_trace
@@ -66,8 +66,8 @@ for bad in ("no_such_name_anywhere",):
         ok_set = True
     check("an unknown name raises on read and on assignment (no silent new attribute)", ok_get and ok_set)
 
-check("__file__ points into the package, sources() lists its 31 module files",
-      P.__file__.endswith(os.path.join("tcspc_analysis", "__init__.py")) and len(P.sources()) == 31
+check("__file__ points into the package, sources() lists its 36 module files",
+      P.__file__.endswith(os.path.join("tcspc_analysis", "__init__.py")) and len(P.sources()) == 36
       and all(os.path.exists(s) for s in P.sources()))
 
 # a copy in another folder loads beside the original, as its own set of modules

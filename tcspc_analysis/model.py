@@ -5,6 +5,7 @@ import numpy as np
 
 from .util import fwhm_of
 from .scatter import irf_profile_of, scatter_map
+from .solvent_fft import moved_solvent
 
 # The subtract-background window a new file opens with, nominally: the first
 # 10 ns of the record, in ps of record time (display time + t0). It ends three
@@ -20,9 +21,9 @@ def solvent_mismatch(sample, solvent):
     """Compare a solvent .phu against the sample it is to be subtracted from.
 
     Returns (errors, notes), two lists of messages. The subtraction is bin for
-    bin, with no resampling, so any error - a different number of curves,
-    wavelength list, time resolution or bin count - means the solvent has to be
-    refused. A note (a different acquisition time) is only reported: the scale
+    bin, so any error - a different number of curves, wavelength list, time
+    resolution or bin count - means the solvent has to be put on the sample's
+    grid first (solvent_grid.regrid_solvent) or refused. A note (a different acquisition time) is only reported: the scale
     factor can make up for it.
     """
     errors, notes = [], []
@@ -87,6 +88,7 @@ class TRESModel:
     SETTINGS = ("rebin", "t_max_ps", "first_is_irf", "t0_align", "bg_sub",
                 "bg_lo_ps", "bg_hi_ps", "wl_offset", "t_min_ps", "crop_wl",
                 "masks", "solvent", "solvent_scale", "solvent_sub",
+                "solvent_dwl_nm", "solvent_dt_ps", "solvent_origin",
                 "scatter", "scatter_sub")
 
     def __init__(self, phu, build=True):
@@ -119,6 +121,13 @@ class TRESModel:
         self.solvent = None
         self.solvent_scale = 1.0
         self.solvent_sub = False
+        # the solvent moved before it is subtracted (the Subtract solvent
+        # window): along the wavelength axis by solvent_dwl_nm and the time
+        # axis by solvent_dt_ps (solvent_fft.moved_solvent)
+        self.solvent_dwl_nm = 0.0
+        self.solvent_dt_ps = 0.0
+        # where it came from: "db", "memory" (Save solvent) or "file" (Load file)
+        self.solvent_origin = None
         # -- scatter removal (fitted in the Scatter window) ------------------
         # scatter is the fitted Rayleigh / Raman bands (scatter.fit_scatter)
         # with their centres in the file's nm (wl_offset not added) and their
@@ -160,6 +169,18 @@ class TRESModel:
         """True when ``window`` (record-time ps, from default_bg_window) holds
         fewer than MIN_BG_BINS time bins: no region before the pulse to speak of."""
         return window[1] - window[0] < MIN_BG_BINS * self.dt_ps - 1e-9
+
+    def set_solvent(self, phu, origin=None):
+        """A new solvent (or None): at scale 1, not moved, switched off."""
+        self.solvent = phu
+        self.solvent_origin = origin if phu is not None else None
+        self.solvent_scale = 1.0
+        self.solvent_dwl_nm = self.solvent_dt_ps = 0.0
+        self.solvent_sub = False
+
+    @property
+    def solvent_moved(self):
+        return bool(self.solvent_dwl_nm or self.solvent_dt_ps)
 
     @property
     def solvent_active(self):
@@ -307,16 +328,23 @@ class TRESModel:
         self.E_counts = self.E_raw.copy()
 
         # -- solvent: the same curves, bins and rebinning as the sample block,
-        #    so the two line up cell for cell (solvent_mismatch() made sure the
-        #    grids agree). S_raw stays unscaled - the Crop preview draws it -
-        #    and the subtraction itself only happens while it is switched on.
+        #    so the two line up cell for cell (a solvent on another grid was
+        #    resampled to this one by solvent_grid before it got here). S_block
+        #    is that as measured, S_raw the same moved by the solvent's
+        #    wavelength and time shifts; both stay unscaled -
+        #    the Crop preview and the Subtract solvent window draw them - and
+        #    the subtraction itself only happens while it is switched on.
         if self.solvent is not None:
             sblock = self.solvent["counts"][idx, b_lo:b_hi].astype(np.float64)
-            self.S_raw = sblock.reshape(len(idx), n_t, rb).sum(axis=2)
+            self.S_block = sblock.reshape(len(idx), n_t, rb).sum(axis=2)
+            self.S_raw = self.S_block
+            if self.solvent_dwl_nm or self.solvent_dt_ps:
+                self.S_raw = moved_solvent(self.S_block, self.wls, self.dt_ps,
+                                           self.solvent_dwl_nm, self.solvent_dt_ps)
             if self.solvent_sub:
                 self.E_raw = self.E_raw - self.solvent_scale * self.S_raw
         else:
-            self.S_raw = None
+            self.S_raw = self.S_block = None
 
         # -- wavelength masks: whole rows to NaN, so they drop out of the map,
         #    the summed spectra and the fits while staying in the axis as a gap.
@@ -327,7 +355,10 @@ class TRESModel:
             self.E_raw[self.mask_rows, :] = np.nan
             self.E_counts[self.mask_rows, :] = np.nan
             if self.S_raw is not None:
+                self.S_raw = self.S_raw.copy()
                 self.S_raw[self.mask_rows, :] = np.nan
+                self.S_block = self.S_block.copy()
+                self.S_block[self.mask_rows, :] = np.nan
 
         # IRF, kept at native resolution for the peak/FWHM numbers. The peak is
         # measured on the whole IRF curve so cropping the record does not move

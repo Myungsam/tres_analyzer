@@ -10,6 +10,8 @@ Data/
 *.csv
 # the solvent scatter database built from those records (Scatter window)
 solvent_scatter_db.json
+# the solvent database: solvent records (.phu), their FFTs (.npz) and the scatter database
+data_base/
 
 # frozen build output (SETUP.md has the rebuild command)
 release/

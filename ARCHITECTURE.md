@@ -9,7 +9,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 이 문서는 프로그램의 구성 요소와 그 사이의 데이터 흐름을 설명한다. 모든 다이어그램 아래에는 같은 내용을 표로 다시 적었다.
 
-- 대상: `tcspc_analysis/` 패키지 (파일 36개, 11,711줄)
+- 대상: `tcspc_analysis/` 패키지 (파일 41개, 13,350줄)
 - 실행: 프로젝트 폴더에서 `python -m tcspc_analysis [file.phu]`, 또는 같은 일을 하는 스크립트 `run_tcspc_analysis.py`
 - GUI: Tkinter(ttk) + matplotlib(TkAgg 백엔드)
 
@@ -19,20 +19,23 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 | 모듈 | 줄 수 | 내용 | 주요 이름 |
 |---|---|---|---|
-| `__init__.py` | 153 | 프로그램 설명(모듈 docstring), matplotlib 백엔드 선택 | — |
+| `__init__.py` | 163 | 프로그램 설명(모듈 docstring), matplotlib 백엔드 선택 | — |
 | `__main__.py` | 5 | `python -m tcspc_analysis`로 실행할 때의 시작점 | — |
 | `version.py` | 2 | 버전 문자열 | `APP_VERSION` |
 | `paths.py` | 37 | 프로그램이 놓인 폴더(exe의 폴더, 또는 패키지의 부모 폴더)와 프로그램이 스스로 쓰는 폴더 찾기 | `program_dir`, `user_dir` |
 | `phu.py` | 171 | `.phu` 리더: PQHISTO 태그 헤더와 히스토그램 블록 파싱 | `read_phu` |
 | `util.py` | 102 | 헬퍼: 파장 → RGB 변환, 피크/FWHM 계산 | `wavelength_to_rgb`, `fwhm_of`, `short_name` |
 | `fitting.py` | 851 | 피팅 커널: IRF 컨볼루션 지수 모델, 단일 곡선 피팅, 전역 피팅, EADS 변환 | `exp_irf_conv`, `stretched_irf_conv`, `build_ga_basis`, `fit_single_trace`, `fit_global_analysis`, `compute_eads_from_dads` |
-| `scatter.py` | 899 | 용매 산란(Rayleigh, Raman) 모델: Gaussian 선 모양 × 측정 IRF(또는 Gaussian) 시간 모양의 밴드, 시료 발광과 함께 맞추는 전역 피팅, 밴드 지도, 밴드 종류(Rayleigh, Raman, instrument) 판정, 용매 데이터베이스(JSON) | `fit_scatter`, `detect_bands`, `spectrum_bands`, `scatter_map`, `band_line`, `removal_quality`, `band_kind`, `known_raman_lines`, `excitation_check`, `IRFProfile`, `irf_profile_of`, `SolventDB`, `entry_from_fit`, `bands_from_entry` |
+| `scatter.py` | 909 | 용매 산란(Rayleigh, Raman) 모델: Gaussian 선 모양 × 측정 IRF(또는 Gaussian) 시간 모양의 밴드, 시료 발광과 함께 맞추는 전역 피팅, 밴드 지도, 밴드 종류(Rayleigh, Raman, instrument) 판정, 용매 데이터베이스(JSON) | `fit_scatter`, `detect_bands`, `spectrum_bands`, `scatter_map`, `band_line`, `removal_quality`, `band_kind`, `known_raman_lines`, `excitation_check`, `IRFProfile`, `irf_profile_of`, `SolventDB`, `entry_from_fit`, `bands_from_entry` |
 | `scatter_fft.py` | 180 | 시간축 FFT로 본 산란 지수: 파장마다 펄스 모양으로 들어온 count를 발광 수명 모델 없이 구함(FFT 보기에서 보는 용도) | `scatter_index` |
 | `map_style.py` | 42 | 지도를 그리는 방식: Display 묶음의 컬러맵·스타일 목록(TA_Analyzer_rev5처럼 Heatmap / Filled contour와 Levels), 창과 저장 이미지가 함께 쓰는 그리기 | `CMAPS`, `STYLES`, `DEFAULT_LEVELS`, `contour_levels`, `draw_map` |
 | `pins.py` | 115 | 고정한 decay: 중심 파장 ± 밴드 폭/2 안에 있는 측정 곡선의 평균, 같은 밴드의 용매 decay, 내보낼 표 | `band_indices`, `band_label`, `sample_decay`, `solvent_decay`, `solvent_matrix`, `decay_table`, `pin_name` |
 | `opju_builder.py` | 554 | Origin 프로젝트 만들기: 설치된 Origin을 COM(`comtypes`)으로 띄워 임시 저장한 CSV마다 Book1 시트와 그래프를 만들고 저장 (TA_Analyzer_rev5의 `ta_opju_builder.py` 방식) | `build`, `Origin`, `running_origin`, `load_comtypes`, `read_csv`, `make_graph`, `prepare_templates` |
+| `solvent_fft.py` | 219 | 용매 옮기기와 FFT: 시간·파장 방향의 Fourier shift(끝값으로 채워 감싸 돌지 않게), 복소 FFT(시간축, 파장축), 이동·크기 최소제곱 맞춤, 용매 자리에 남은 RMS | `shift_time`, `shift_wavelength`, `moved_solvent`, `time_spectrum`, `wavelength_spectrum`, `fit_move_scale`, `residual_in_solvent`, `solvent_model` |
+| `solvent_db.py` | 326 | 용매 데이터베이스(`data_base/solvent`): 레코드(.phu 사본 + 시간축·파장축 복소 FFT .npz) 찾기, 시료에 맞는 레코드 고르기(들뜸 파장, 이름, 같은 격자 먼저; 다른 격자는 `regrid` 표시), Save solvent(메모리 `SESSION`과 폴더) | `Entry`, `scan`, `candidates`, `save_solvent`, `fft_record`, `read_fft`, `data_base_dir`, `solvent_dir`, `SESSION` |
+| `solvent_grid.py` | 178 | 다른 격자(시간 해상도·bin 수·파장 간격)의 용매를 시료 격자로 변환: 누적합을 단조 3차(PCHIP)로 읽어 시간 bin마다 counts 보존, 파장은 이웃 두 곡선의 직선 보간, IRF는 IRF로, 기록이 짧으면 배경으로 채움, 파장 범위 밖은 0 | `regrid_solvent`, `regrid_problems`, `rebin_time`, `interp_wavelength` |
 | `scatter_lfft.py` | 206 | 파장축 FFT로 본 산란: 스펙트럼마다 넓은 발광(낮은 k)과 좁은 선(높은 k)을 나누고, 밴드의 시간 모양을 시간 모델 없이 재서 IRF 모양과 비교(FFT 보기에서 보는 용도) | `split_sharp`, `lambda_fft`, `band_time_shapes` |
-| `model.py` | 451 | 모델: TRES 데이터의 리비닝, 자르기, solvent 차감, 마스크, 산란 제거, 배경 제거. solvent 파일 호환성 검사, 지도의 파장 축 배치 | `TRESModel`, `solvent_mismatch`, `wavelength_grid`, `BG_WINDOW_PS` |
+| `model.py` | 482 | 모델: TRES 데이터의 리비닝, 자르기, solvent 차감(파장·시간으로 옮긴 solvent), 마스크, 산란 제거, 배경 제거. solvent 파일 호환성 검사, 지도의 파장 축 배치 | `TRESModel`, `solvent_mismatch`, `wavelength_grid`, `BG_WINDOW_PS` |
 | `theme.py` | 238 | 색상 상수(버튼 역할 색 포함), 이름 붙인 글꼴, ttk 테마와 역할별 버튼 스타일, 그림 축 꾸미기, 화면 배율 처리 | `apply_theme`, `shade_wl_masks`, `style_plot_ax`, `preview_norm_cmap`, `dpi_aware`, `ui_scale`, `px`, `scaled_geometry`, `ROLES`, `UI_FONT`, `FIXED_FONT` |
 | `ui.py` | 202 | 창들이 함께 쓰는 위젯 조각: 역할 색 버튼, 제목 있는 묶음, 화살표로 값을 바꾸는 숫자 칸, 그림 도구 막대 | `button`, `group`, `spin`, `NavToolbar`, `attach_toolbar` |
 | `flim.py` | 566 | FLIM PTU 처리(T3 레코드 읽기, 픽셀별 감쇠 큐브, 이미지 계산, GPU 감지)와 FLIM 탭 화면 | `load_ptu_records`, `process_records_cpu`, `process_records_gpu`, `compute_intensity`, `compute_lifetime_map`, `detect_gpu`, `start_gpu_detection`, `FLIMViewer` |
@@ -41,18 +44,20 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `dialogs/common.py` | 520 | 팝업 창의 공통 기반, 두 피팅 창의 공통 기반, 성분 표 위젯, 피팅 결과 CSV 쓰기 | `ComponentTable`, `_AnalysisDialog`, `_FitDialog`, `write_fit_csv` |
 | `dialogs/crop_view.py` | 158 | Crop 창의 일부: 지도의 확대·이동, 색 척도, 시간 척도 | `_CropView` |
 | `dialogs/crop_slice.py` | 85 | Crop 창의 일부: 마우스 위치의 시각별 스펙트럼(보관한 그림 위에 얹어 그림) | `_CropSlice` |
-| `dialogs/crop_solvent.py` | 109 | Crop 창의 일부: solvent 파일과 scale | `_CropSolvent` |
-| `dialogs/crop.py` | 629 | Crop 창 (범위 선택, solvent 차감 미리보기, Apply). 위 세 모듈의 클래스를 물려받음 | `CropDialog` |
+| `dialogs/crop_solvent.py` | 26 | Crop 창의 일부: 본 화면의 solvent(이름, scale, 이동)를 보여 주는 줄. 1.9부터 solvent는 본 화면과 Subtract solvent 창에서 고름 | `_CropSolvent` |
+| `dialogs/crop.py` | 619 | Crop 창 (범위 선택, 본 화면의 solvent로 차감한 미리보기, Apply). 위 세 모듈의 클래스를 물려받음 | `CropDialog` |
+| `dialogs/solvent.py` | 634 | Subtract solvent 창: solvent를 파장·시간으로 옮기고 크기를 바꾸며 sample, 옮긴 solvent, 결과를 TRES 지도와 FFT(시간축 또는 파장축)로 실시간 비교. Fit all / Fit scale, Apply | `SolventDialog`, `RANGES` |
 | `dialogs/mask.py` | 172 | Mask 창 | `MaskDialog` |
 | `dialogs/kinetics.py` | 411 | Kinetics 창 | `KineticsDialog` |
 | `dialogs/global_analysis.py` | 533 | Global analysis 창 | `GlobalAnalysisDialog` |
 | `dialogs/scatter.py` | 725 | Scatter 창: 밴드 찾기·불러오기, 산란 피팅, 밴드 종류 표시, 지도에서 빼기, 용매 데이터베이스 저장·삭제 | `ScatterDialog`, `BandTable` |
-| `viewer_figure.py` | 956 | TRES 탭의 일부: 그림(지도, decay, spectrum, steady state, 컬러바)을 그리는 일과 마우스 조작(커서, 고정, 확대 사각형) | `_MapFigure` |
-| `viewer_export.py` | 466 | TRES 탭의 일부: 지도 그림, TRES·pin CSV(각각 `.opju`용으로 임시 저장), 저장 창의 시작 폴더(`_save_dir`), 피팅 창의 내보내기가 거치는 경로, opju dataset info 창 열기 | `_Export`, `CSV_NUMBER` |
+| `viewer_figure.py` | 959 | TRES 탭의 일부: 그림(지도, decay, spectrum, steady state, 컬러바)을 그리는 일과 마우스 조작(커서, 고정, 확대 사각형) | `_MapFigure` |
+| `viewer_export.py` | 470 | TRES 탭의 일부: 지도 그림, TRES·pin CSV(각각 `.opju`용으로 임시 저장), 저장 창의 시작 폴더(`_save_dir`), 피팅 창의 내보내기가 거치는 경로, opju dataset info 창 열기 | `_Export`, `CSV_NUMBER` |
 | `viewer_pins.py` | 200 | TRES 탭의 일부: 그림 아래의 Pin 줄(Pin, All of pin removed, λ·밴드 폭 칸)과 Decay 패널의 고정한 decay·용매 decay, 지도 위의 밴드 표시 | `_Pins` |
 | `fft.py` | 102 | 지도의 시간축 FFT(창 함수, 평균 빼기, 0 채우기 선택. FFT 보기는 그대로의 진폭 `raw_amplitude`) | `time_fft`, `raw_amplitude`, `frequency_index` |
+| `viewer_solvent.py` | 328 | TRES 탭의 일부: Solvent 묶음(위 Subtract solvent: Load file..., 체크박스, data_base 레코드 목록 / 아래 Remove scatter)과 Display 묶음의 Save solvent | `_SolventPanel` |
 | `viewer_fft.py` | 632 | TRES 탭의 일부: FFT 보기(지도 오른쪽의 FFT 지도와 한 주파수의 단면). Scatter index를 켜면 `scatter_index`의 대역, 산란 지수, 밴드 종류와 Raman shift를 겹침. 축을 wavelength로 바꾸면 파장축 FFT의 sharp 성분 지도와 한 지연 시간의 스펙트럼과 그 k 스펙트럼 | `_FFTPanel` |
-| `viewer.py` | 625 | TRES 탭: 설정 줄, 파일 열기, 설정 적용, 팝업 창 관리. 위 네 모듈의 클래스를 물려받음 | `TRESViewer` |
+| `viewer.py` | 614 | TRES 탭: 설정 줄, 파일 열기, 설정 적용, 팝업 창 관리. 위 다섯 모듈의 클래스를 물려받음 | `TRESViewer` |
 | `freezelog.py` | 216 | 멈춤 기록 | `FreezeLog` |
 | `app.py` | 84 | 창과 탭을 만들고 이벤트 루프 시작 | `main` |
 
@@ -62,27 +67,32 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 |---|---|
 | `version.py`, `paths.py`, `phu.py`, `util.py`, `fitting.py`, `theme.py`, `pins.py`, `map_style.py`, `fft.py` | (패키지의 다른 모듈을 쓰지 않음) |
 | `opju_builder.py` | `paths.py` |
-| `scatter.py` | `fitting.py`, `paths.py` |
+| `scatter.py` | `fitting.py`, `paths.py`, `solvent_db.py` |
 | `scatter_fft.py` | `fitting.py`, `scatter.py` |
 | `scatter_lfft.py` | `fitting.py`, `scatter.py` |
-| `model.py` | `util.py`, `scatter.py` |
+| `model.py` | `util.py`, `scatter.py`, `solvent_fft.py` |
+| `solvent_fft.py` | `model.py` |
+| `solvent_db.py` | `paths.py`, `phu.py`, `solvent_grid.py` |
+| `solvent_grid.py` | `solvent_db.py` |
 | `ui.py` | `theme.py` |
 | `flim.py` | `theme.py`, `ui.py` |
 | `dialogs/common.py` | `fitting.py`, `theme.py`, `ui.py` |
 | `dialogs/crop_view.py` | `theme.py` |
 | `dialogs/crop_slice.py` | `theme.py` |
-| `dialogs/crop_solvent.py` | `phu.py`, `util.py`, `model.py` |
+| `dialogs/crop_solvent.py` | `util.py` |
 | `dialogs/crop.py` | `model.py`, `theme.py`, `ui.py`, `dialogs/common.py`, `dialogs/crop_view.py`, `dialogs/crop_slice.py`, `dialogs/crop_solvent.py` |
 | `dialogs/mask.py` | `theme.py`, `ui.py`, `dialogs/common.py` |
 | `dialogs/kinetics.py` | `fitting.py`, `theme.py`, `ui.py`, `dialogs/common.py` |
 | `dialogs/global_analysis.py` | `fitting.py`, `model.py`, `theme.py`, `ui.py`, `dialogs/common.py` |
 | `dialogs/scatter.py` | `scatter.py`, `theme.py`, `ui.py`, `dialogs/common.py` |
+| `dialogs/solvent.py` | `solvent_fft.py`, `theme.py`, `ui.py`, `dialogs/common.py` |
 | `opju_export.py` | `opju_builder.py`, `theme.py`, `ui.py` |
 | `viewer_figure.py` | `map_style.py`, `util.py`, `theme.py`, `ui.py` |
 | `viewer_pins.py` | `pins.py`, `theme.py`, `ui.py` |
+| `viewer_solvent.py` | `solvent_db.py`, `model.py`, `phu.py`, `solvent_fft.py`, `solvent_grid.py`, `theme.py`, `ui.py`, `util.py` |
 | `viewer_fft.py` | `fft.py`, `fitting.py`, `scatter.py`, `scatter_fft.py`, `scatter_lfft.py`, `theme.py` |
 | `viewer_export.py` | `paths.py`, `map_style.py`, `model.py`, `theme.py`, `pins.py`, `opju_export.py` |
-| `viewer.py` | `phu.py`, `util.py`, `model.py`, `theme.py`, `ui.py`, `opju_export.py`, `viewer_figure.py`, `viewer_export.py`, `viewer_pins.py`, `viewer_fft.py`, `dialogs/crop.py`, `dialogs/mask.py`, `dialogs/kinetics.py`, `dialogs/global_analysis.py`, `dialogs/scatter.py` |
+| `viewer.py` | `phu.py`, `util.py`, `model.py`, `theme.py`, `ui.py`, `opju_export.py`, `viewer_figure.py`, `viewer_export.py`, `viewer_pins.py`, `viewer_fft.py`, `viewer_solvent.py`, `dialogs/crop.py`, `dialogs/mask.py`, `dialogs/kinetics.py`, `dialogs/global_analysis.py`, `dialogs/scatter.py`, `dialogs/solvent.py` |
 | `freezelog.py` | `version.py`, `paths.py` |
 | `app.py` | `version.py`, `paths.py`, `theme.py`, `flim.py`, `viewer.py`, `freezelog.py` |
 
@@ -275,10 +285,11 @@ flowchart LR
 | 설정 | `wl_offset` | 파장 축 이동량(nm) |
 | 설정 | `crop_wl`, `masks` | 파장 자르기 범위, 마스크 대역 목록 |
 | 설정 | `solvent`, `solvent_scale`, `solvent_sub` | solvent 측정의 phu dict, 차감 비율, 차감 사용 여부 |
+| 설정 | `solvent_dwl_nm`, `solvent_dt_ps`, `solvent_origin` | 빼기 전에 solvent를 옮기는 양(파장 nm, 시간 ps, `moved_solvent`), solvent를 가져온 곳(`db`, `memory`, `file`). `set_solvent`가 새 solvent와 함께 비율 1, 이동 0, 차감 꺼짐으로 둠 |
 | 설정 | `scatter`, `scatter_shape`, `scatter_sub` | Scatter 창에서 맞춘 산란 밴드 목록(중심은 파일의 nm, 시간은 기록 시간 ps, 진폭 포함), 밴드의 시간 모양(`irf` 또는 `gaussian`), 제거 사용 여부 |
 | 파생 | `S_scatter` | 제거가 켜져 있을 때 지도에서 뺀 산란 행렬(`scatter_model`). 꺼져 있으면 `None` |
 | 파생 | `E_raw`, `E` | 배경 제거 전·후의 (파장 x 시간) 행렬. solvent 차감이 켜져 있으면 차감이 반영된 값 |
-| 파생 | `S_raw` | 샘플과 같은 곡선·구간·리비닝으로 자른 solvent 행렬 (비율을 곱하기 전). solvent가 없으면 `None` |
+| 파생 | `S_block`, `S_raw` | 샘플과 같은 곡선·구간·리비닝으로 자른 solvent 행렬(`S_block`)과 그것을 `solvent_dwl_nm`, `solvent_dt_ps`만큼 옮긴 행렬(`S_raw`, 차감에 쓰는 것). 둘 다 비율을 곱하기 전. solvent가 없으면 `None` |
 | 파생 | `neg_frac` | 0보다 작은 bin의 비율 (solvent 차감 뒤의 음수는 자르지 않고 둠) |
 | 파생 | `wls`, `n_w`, `n_t`, `t_off_ps` | 축 정보 |
 | 파생 | `irf`, `irf_wl`, `irf_peak_ps`, `irf_fwhm_ps` | IRF 곡선과 그 피크, 폭 |
@@ -309,7 +320,7 @@ flowchart TD
 | 1 | `first_is_irf`가 켜져 있으면 첫 곡선을 빼고, `crop_wl` 범위 안의 곡선만 선택 | 사용할 곡선 인덱스 |
 | 2 | `t_min_ps`~`t_max_ps` 구간을 `rebin` 단위로 합산 | `E_raw`, `t_off_ps` |
 | 3 | 파일의 파장에 `wl_offset`을 더함 | `wls` |
-| 4 | `solvent`가 있으면 그 `counts`를 1, 2단계와 같은 곡선·구간·`rebin`으로 잘라 합산. `solvent_sub`가 켜져 있으면 `E_raw`에서 `solvent_scale` × `S_raw`를 뺌 | `S_raw`, 차감된 `E_raw` |
+| 4 | `solvent`가 있으면 그 `counts`를 1, 2단계와 같은 곡선·구간·`rebin`으로 잘라 합산(`S_block`), 이동이 있으면 옮김(`S_raw`). `solvent_sub`가 켜져 있으면 `E_raw`에서 `solvent_scale` × `S_raw`를 뺌 | `S_raw`, 차감된 `E_raw` |
 | 5 | `masks`에 해당하는 행을 NaN으로 설정 (`E_raw`와 `S_raw` 모두) | `mask_rows` |
 | 6 | `first_is_irf`가 켜져 있으면 샘플의 IRF 곡선을 같은 구간으로 리비닝하고 `fwhm_of`로 피크와 폭 계산 | `irf`, `irf_peak_ps`, `irf_fwhm_ps` |
 | 7 | `subtract_background` 호출: 산란 제거가 켜져 있으면 먼저 `scatter_model`의 행렬을 빼고, 그 결과에서 배경 구간의 평균 스펙트럼을 모든 시간 bin에서 뺌 | `S_scatter`, `E`, `bg_spec` |
@@ -359,7 +370,8 @@ solvent 차감은 4단계에서만 일어난다. solvent의 곡선은 샘플과 
 
 | 창 | 여는 메서드 | 하는 일 | 모델과의 관계 | 사용하는 계산 함수 |
 |---|---|---|---|---|
-| `CropDialog` | `open_crop` | 전체 맵 미리보기 위에서 남길 파장·시간 범위 지정. solvent 파일을 불러와 차감 비율을 조절하며 미리보기. 맵에서 고른 시각의 스펙트럼 표시. 맵의 확대·이동과 색·시간축 스케일 전환(보기 전용) | Apply 때 `crop_wl`, `t_min_ps`, `t_max_ps`, `solvent`, `solvent_scale`, `solvent_sub` 설정 후 `rebuild` | `read_phu`, `solvent_mismatch` |
+| `CropDialog` | `open_crop` | 전체 맵 미리보기 위에서 남길 파장·시간 범위 지정. 본 화면의 solvent(이름, 비율, 이동)를 보여 주고 그것을 뺀 미리보기. 맵에서 고른 시각의 스펙트럼 표시. 맵의 확대·이동과 색·시간축 스케일 전환(보기 전용) | Apply 때 `crop_wl`, `t_min_ps`, `t_max_ps` 설정 후 `rebuild`. solvent는 건드리지 않음 | 없음 |
+| `SolventDialog` | `open_solvent` | solvent를 파장·시간으로 옮기고 크기를 바꾸며 결과를 TRES 지도와 FFT로 실시간 확인(4.8) | Apply 때 `solvent_dwl_nm`, `solvent_dt_ps`, `solvent_scale`, `solvent_sub` 설정 후 `rebuild` | `moved_solvent`, `time_spectrum`, `wavelength_spectrum`, `fit_move_scale` |
 | `MaskDialog` | `open_mask` | 제외할 파장 대역 목록 편집 | `masks` 설정 후 `rebuild` | 없음 |
 | `KineticsDialog` | `open_kinetics` | 한 파장 또는 평균 대역의 감쇠를 피팅하고 데이터·피팅·잔차 표시 | `E`, `times`, `wls` 읽기 | `fit_single_trace` |
 | `GlobalAnalysisDialog` | `open_global_analysis` | 맵 전체를 공통 수명으로 피팅하고 데이터·피팅·잔차 맵, DADS, EADS, kinetics 표시 | `E`, `times`, `wls`의 사본으로 계산 | `fit_global_analysis`, `compute_eads_from_dads` |
@@ -368,8 +380,7 @@ solvent 차감은 4단계에서만 일어난다. solvent의 곡선은 샘플과 
 
 ```mermaid
 flowchart TD
-    L["Load solvent: read_phu → solvent_mismatch"] --> ST["다이얼로그 상태: _solvent, _scale"]
-    SL["SCALE 슬라이더와 입력 칸"] --> ST
+    L["본 모델의 solvent: _sync_solvent_controls"] --> ST["다이얼로그 상태: _solvent, _scale"]
     BOX["파장·시간 범위 입력"] --> UP["_update_overlay → _update_preview"]
     ST --> UP
     UP --> HM["_full.rebuild → 히트맵 (차감 후, 배경 제거 전)"]
@@ -394,14 +405,12 @@ flowchart TD
 
 | 요소 | 담당 | 내용 |
 |---|---|---|
-| solvent 파일 열기 | `_load_solvent` | `read_phu`로 읽고 `solvent_mismatch`로 검사. 곡선 수, 파장 목록, 시간 해상도, bin 수 중 하나라도 다르면 받지 않음. 측정 시간만 다르면 알림을 띄우고 받음. 받으면 비율을 1로 되돌림 |
-| solvent 해제 | `_clear_solvent` | 다이얼로그의 solvent를 비우고 비율을 1로 되돌림 |
-| 비율 입력 | `_on_slider`, `_on_scale_entry`, `_set_scale` | 슬라이더는 0~2 범위를 0.01 단위로, 입력 칸은 0 이상의 임의의 값을 받음. 둘은 `_set_scale`로 서로 맞춰짐 |
+| solvent 줄 | `_sync_solvent_controls` | 본 모델의 solvent와 비율을 `_solvent`, `_scale`에 받아 이름, 비율, 이동, 차감 여부를 보여 줌(창을 열 때와 `model_changed`). solvent를 고르고 옮기고 크기를 바꾸는 일은 본 화면의 Solvent 묶음과 Subtract solvent 창이 함(1.8까지는 이 창의 Load solvent, Clear, SCALE) |
 | 히트맵 | `_update_preview`, `_full` | 전체 레코드에서 비율 × solvent를 뺀 맵. 배경 제거 전 값이며 색상 범위는 기본적으로 차감 전 맵의 최댓값(`_vmax0`)으로 고정. solvent나 비율이 바뀔 때만 다시 계산하고, 그때 `_recolor`로 색을 다시 입힘 |
 | steady-state 패널 | `_update_preview`, `_pv` | 차감 전(`sample`), 비율 × solvent(`s x solvent`), 차감 후(`subtracted`) 세 선. 왼쪽 y축에 반투명(alpha 0.5)으로 그림. `_pv`는 본 모델의 설정을 복사한 뒤 `_configure`로 현재 범위와 solvent를 넣어 계산하므로, `subtracted` 선은 Apply 후 본 화면의 정상상태 스펙트럼과 같은 값 |
-| 설정 쓰기 | `_configure` | 범위와 solvent 설정을 모델에 쓰는 유일한 함수. 미리보기(`_pv`)와 Apply(본 모델)가 함께 사용 |
-| 반영 | `_apply` | 본 모델에 범위와 solvent를 쓰고 차감을 켠 뒤 `rebuild`, `redraw`. 본 화면의 체크박스와 라벨은 `redraw` 안의 `_sync_solvent_ui`가 맞춤 |
-| 범위 초기화 | `_reset` | 범위만 전체로 되돌려 반영. 다이얼로그의 solvent는 본 모델에 쓰지 않음 |
+| 설정 쓰기 | `_configure` | 범위(미리보기에는 solvent까지)를 모델에 쓰는 유일한 함수. 미리보기(`_pv`)와 Apply(본 모델)가 함께 사용 |
+| 반영 | `_apply` | 본 모델에 범위를 쓰고 `rebuild`, `redraw`. solvent와 차감 여부는 그대로 |
+| 범위 초기화 | `_reset` | 범위만 전체로 되돌려 반영 |
 | 시각 선택 | `_on_motion`, `_on_leave`, `_on_click`, `_time_bin` | 맵 위에서 마우스가 가리키는 시간 bin을 `_slice_ti`에 둠. 맵을 벗어나면(다른 축으로 옮길 때의 `axes_leave_event`와 캔버스를 벗어날 때의 `figure_leave_event` 모두) 비움. 더블 클릭은 `_slice_pinned`를 뒤집어 그 시각에 고정하거나 풀며, 고정된 동안에는 마우스 이동을 무시 |
 | 시각별 스펙트럼 | `_draw_slice`, `ax_t` | 고른 시간 bin의 스펙트럼을 아래 패널의 오른쪽 보조 y축(`ax_t`)에 굵은 실선으로 그림. sample은 `_raw0`의 한 열, `s x solvent`는 비율 × `_full.S_raw`의 한 열, 차감 선은 그 둘의 차. 배경 제거 전 원시 카운트이며 0으로 자르지 않음. solvent가 없으면 sample 선만 그림. `_update_preview`가 끝에서 다시 불러 비율 변경을 따라감. 두 y축의 범위는 `_fit_y`가 보이는 파장 범위 안의 값으로 맞춤 |
 | 클릭 구분 | `_on_click`, `_crop_state`, `_undo_click` | 왼쪽 버튼만 해당. 클릭 한 번은 범위 상자의 모서리 지정, 더블 클릭은 시각 고정. 더블 클릭은 클릭 한 번 뒤에 오므로, 바로 앞의 클릭이 맵 안에서 바꾼 범위 상태를 `_undo_click`으로 되돌린 뒤 고정을 처리. 마지막 전환 후 0.5초 안에 온 더블 클릭은 무시(`_pin_time`) |
@@ -553,6 +562,42 @@ FFT 보기의 축 선택(`FFT_AXES`)을 `wavelength`로 바꾸면 같은 원본 
 | 실측(2026-12-09) | Rayleigh 시간 모양은 375·405 nm에서 IRF 모양과 상관 0.998–0.999, 485 nm에서는 0.91–0.95. 잰 모양으로 빼 보았을 때 전역 피팅보다 낫지 않아(−2.5~+0.6 %p, 485 nm는 11–15 %p 나쁨) 빼는 데는 쓰지 않음. 약한 Raman·instrument 선은 k_c 위 성분이 적어 S/N 2–54 |
 
 Scatter 창의 피팅은 Global analysis 창처럼 작업 스레드에서 돌고(`_FitDialog`의 큐와 Stop), 결과는 데이터, 산란 모델, 차감 후 지도, 펄스 동안의 스펙트럼, 가장 센 밴드의 감쇠로 보여 준다. 펄스 동안의 스펙트럼 그림은 가로축을 파장과 Raman shift(cm⁻¹, 맞춘 Rayleigh 중심 기준) 사이에서 바꿀 수 있으며, 밴드마다 종류와 shift를 적는다. 보고서에는 밴드 종류, 알려진 용매 선, 다른 들뜸 항목과의 비교(`excitation_check`)가 나온다. 산란을 찾고 빼는 데에는 FFT를 쓰지 않는다(FFT 결과는 본 화면의 FFT 보기에서 본다). 피팅에 넘기는 지도는 이미 뺀 산란을 되돌린 값(`E + S_scatter`)이므로 제거를 켠 채 다시 맞춰도 같은 데이터를 본다.
+
+### 4.8 용매 데이터베이스와 Subtract solvent 창
+
+순수 용매 측정은 프로그램 폴더의 `data_base/solvent/`에 둔다(`solvent_dir`, 환경 변수 `TCSPC_DATA_BASE`로 다른 곳 지정 가능). 레코드 하나는 측정 그대로의 `.phu` 사본과 같은 이름의 `.npz`(`fft_record`: 지도에 보이는 counts의 시간축 복소 FFT `time_fft`, 파장축 복소 FFT `wavelength_fft`, 두 축, 만들 때의 설정, 격자)로 이루어진다. Scatter 창의 밴드 데이터베이스 `solvent_scatter_db.json`도 `data_base/`에 두며, 프로그램 폴더에 예전 파일만 있으면 그것을 읽는다(`default_db_path`).
+
+| 요소 | 담당 | 내용 |
+|---|---|---|
+| 레코드 찾기 | `scan` | 폴더의 `.phu`와 이번 실행에서 저장한 것(`SESSION`). 이름에서 용매(`solvent_of`)와 들뜸 파장(`excitation_of`, `..._ex405nm`)을 읽음 |
+| 맞는 레코드 | `candidates` | 둘 다 이름에 들뜸 파장이 있으면 1 nm 안으로 같고, 격자가 시료와 같거나(`grid_matches`) 파장이 겹쳐 변환할 수 있는 것(`regrid` 표시, 목록에 `resampled`). 같은 격자가 먼저. 시료 파일 이름에 용매 이름이 든 것이 앞(예: `naphophen_toluene_ex405nm` → toluene). 격자는 `.npz`에서 읽고, 없으면 `.phu`를 한 번 읽어 기억 |
+| Save solvent | `_SolventPanel.save_solvent`, `save_solvent` | Display 묶음의 버튼. 지금 열린 파일을 이름(기본은 파일 이름)을 물어 메모리(`SESSION`)에 두고, `.phu`를 폴더로 복사하고 `.npz`를 씀. 폴더에 쓰지 못하면 메모리에만 두고 이유를 알림 |
+| 격자 맞추기 | `regrid_solvent`, `_SolventPanel._on_sample_grid` | 쓰기 직전에 용매를 시료 격자로 변환(`solvent_grid`). 시간: 누적 counts를 단조 3차 보간(PCHIP)으로 시료 bin 경계에서 읽어 차분, 시간 구간마다 counts 보존(해상도·bin 수가 달라도). 시료 기록이 더 길면 용매 배경(앞 10 ns, 기록의 1/5 이하) 비율로 채움. 파장: 이웃 두 곡선의 직선 보간(곡선은 그 파장의 세기), 범위 밖 곡선은 0. 첫 곡선이 IRF면 IRF끼리. 겹치는 파장이 없으면 거절. 변환한 레코드는 `regridded`(무엇을 바꿨는지)와 `grid_src`를 갖고, 상태 줄·창·내보내기 조건 줄에 resampled로 적음 |
+| FFT 기록 | `ensure_fft` | 손으로 넣은 `.phu`처럼 `.npz`가 없는 레코드는 처음 쓸 때 시료의 설정으로 만든 모델(`solvent_model`)에서 씀 |
+
+본 화면의 Solvent 묶음은 위아래 두 칸이다. 위 Subtract solvent 칸은 Load file... 버튼, Subtract solvent 체크박스, 레코드 목록, 상태 줄이고, 아래 Remove scatter 칸은 산란 제거 체크박스다(`_build_solvent_panel`). 파일을 열면 `_refresh_solvent_choices`가 맞는 레코드를 목록에 넣고, 하나 이상이면 체크박스를 켤 수 있게 하되 꺼 둔다. 체크하면 목록의 첫 레코드를 읽어 뺀다(`_take_first_choice`). 목록에서 다른 것을 고르면 그 레코드를 비율 1, 이동 0으로 쓴다(`_on_solvent_pick`). Load file...(`load_solvent_file`)은 다른 곳의 `.phu`를 `solvent_mismatch`로 검사해 받고, 목록에 `(file)`로 넣으며 차감은 끈다. 다른 파일을 열면 solvent는 넘어가지 않는다.
+
+Subtract solvent 창(`SolventDialog`)은 파일 바의 Subtract solvent... 버튼(`open_solvent`)이나 Crop 창의 같은 버튼으로 연다. solvent가 아직 없으면 목록의 첫 레코드를 쓰고, 맞는 것이 없으면 안내만 한다.
+
+```mermaid
+flowchart TD
+    N["파장 이동, 시간 이동, 비율: 슬라이더와 입력 칸"] --> D["_schedule: 60 ms 뒤 _update"]
+    F["Fit all, Fit scale: fit_move_scale"] --> D
+    D --> C["_compute: moved_solvent(S_block), 결과 = E_counts - 옮긴 solvent"]
+    C --> M["TRES 지도 3개: 배경 구간 평균을 뺀 sample, solvent, 결과"]
+    C --> T["FFT 지도 3개: time_spectrum 또는 wavelength_spectrum, 결과는 복소 차의 크기 또는 진폭 차"]
+    C --> S["단면: 커서 파장의 decay, 커서 시각의 스펙트럼, 커서 주파수(k)의 FFT 단면"]
+    A["Apply"] --> R["solvent_dwl_nm, solvent_dt_ps, solvent_scale, solvent_sub → rebuild → redraw"]
+```
+
+| 요소 | 담당 | 내용 |
+|---|---|---|
+| 옮기기 | `shift_time`, `shift_wavelength`, `moved_solvent` | 시간과 파장 모두 Fourier 위상(e^(-i2πfd))으로 옮겨 bin·곡선 간격의 일부도 그대로 옮김. 끝값으로 채우고 마지막 값에서 첫 값으로 이어지는 직선을 덧대어 반대쪽 끝이 감겨 들어오거나 울림이 생기지 않게 함. 간격이 고르지 않은 파장 격자는 직선 보간 |
+| FFT | `time_spectrum`, `wavelength_spectrum` | 본 화면 FFT 보기와 같은 변환(평균 빼기·창·0 채우기 없음)의 복소값. 선형이므로 결과의 FFT = sample의 FFT − 옮긴 solvent의 FFT이고, 이것을 되돌리면 시간 영역에서 뺀 결과와 같음. "Amplitude difference"는 abs(F(sample)) − abs(F(solvent))를 보여 주며 되돌릴 수 없는 보기 전용 |
+| 그리기 | `_draw_all`, `_update`, `_blocks` | 세 TRES 지도는 sample의 색 범위 하나, 세 FFT 지도도 하나로 그림. 그리는 행은 `MAX_ROWS`(500)개 이하로 묶어 평균하고, 시간축 FFT 지도는 `F_MAX_GHZ`(20 GHz)까지. 숫자가 바뀌면 이미지 데이터만 바꿔 다시 그림 |
+| 맞춤 | `fit_move_scale` | 용매가 강한 곡선(봉우리가 최댓값의 10 % 이상, 양옆 한 곡선 포함)의 펄스 −2 ns ~ +6 ns에서 sample − 비율 × 옮긴 solvent의 제곱합을 최소화(`least_squares`). 시료의 발광도 함께 들어가므로 출발점 |
+| 안내 | `residual_in_solvent`, `_update_info` | 결과에서 0 아래 bin의 비율, 용매가 강한 칸에서 남은 RMS(용매 RMS 대비), 본 화면에 반영됐는지 |
+| 반영 | `apply` | 세 숫자를 본 모델에 쓰고 차감을 켠 뒤 `rebuild`, `redraw`, 다른 창에 알림. Close만 하면 본 화면은 그대로 |
 
 ## 5. FLIM 탭 파이프라인
 

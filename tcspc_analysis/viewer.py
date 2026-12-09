@@ -20,12 +20,14 @@ from .viewer_figure import _MapFigure
 from .viewer_export import _Export
 from .viewer_pins import _Pins
 from .viewer_fft import _FFTPanel
+from .viewer_solvent import _SolventPanel
 from .opju_export import OpjuStaging
 from .dialogs.crop import CropDialog
 from .dialogs.mask import MaskDialog
 from .dialogs.kinetics import KineticsDialog
 from .dialogs.global_analysis import GlobalAnalysisDialog
 from .dialogs.scatter import ScatterDialog
+from .dialogs.solvent import SolventDialog
 
 BIN_FACTORS = (1, 2, 4, 8, 16, 32, 64)      # time bins of the file summed into one
 
@@ -38,7 +40,7 @@ def bin_choices(res_ps):
 BIN_CHOICES = bin_choices(4.0)              # before a file is loaded (PicoHarp default)
 
 
-class TRESViewer(_MapFigure, _Export, _Pins, _FFTPanel):
+class TRESViewer(_MapFigure, _Export, _Pins, _FFTPanel, _SolventPanel):
     def __init__(self, parent, initial_path=None):
         self.parent = parent                  # the tab frame widgets pack into
         self.win = parent.winfo_toplevel()    # the window, for title/cursor
@@ -78,10 +80,12 @@ class TRESViewer(_MapFigure, _Export, _Pins, _FFTPanel):
         # -- preprocessing: crop + wavelength masks, each its own pop-up --
         button(bar, "Crop...", self.open_crop).pack(side="left", padx=(0, p(4)))
         button(bar, "Mask λ...", self.open_mask).pack(side="left", padx=(0, p(4)))
-        button(bar, "Scatter...", self.open_scatter).pack(side="left")
+        button(bar, "Scatter...", self.open_scatter).pack(side="left", padx=(0, p(4)))
+        button(bar, "Subtract solvent...", self.open_solvent).pack(side="left")
         self._crop_win = None
         self._mask_win = None
         self._scatter_win = None
+        self._solvent_win = None
 
         # -- analysis tools, each in its own pop-up window --
         sep()
@@ -139,6 +143,23 @@ class TRESViewer(_MapFigure, _Export, _Pins, _FFTPanel):
         """Open (or raise) the solvent-scatter (Rayleigh / Raman) window."""
         self._open("_scatter_win", ScatterDialog)
 
+    def open_solvent(self):
+        """Open (or raise) the Subtract solvent window. Without a solvent the
+        first data_base record that fits is taken; with none, it says how to
+        get one."""
+        if not self.model:
+            messagebox.showinfo("No file loaded", "Load a .phu file first.", parent=self.win)
+            return
+        if self.model.solvent is None and not self._take_first_choice():
+            messagebox.showinfo(
+                "No solvent",
+                "No solvent record fits this file: none in data_base\\solvent has "
+                "its wavelengths, time bins and excitation.\n\nLoad one with "
+                "\"Load file...\" in the Solvent group, or open a solvent record "
+                "and press \"Save solvent\" in the Display group.", parent=self.win)
+            return
+        self._open("_solvent_win", SolventDialog)
+
     def _close_dialogs(self):
         """Drop every open Crop / Mask / Kinetics / Global-analysis window.
 
@@ -147,16 +168,16 @@ class TRESViewer(_MapFigure, _Export, _Pins, _FFTPanel):
         and result. Closing a Global-analysis window also stops its fit.
         """
         for w in (self._crop_win, self._mask_win, self._kinetics_win, self._global_win,
-                  self._scatter_win):
+                  self._scatter_win, self._solvent_win):
             if w is not None and w.alive:
                 w._on_close()
-        self._crop_win = self._mask_win = self._scatter_win = None
+        self._crop_win = self._mask_win = self._scatter_win = self._solvent_win = None
         self._kinetics_win = self._global_win = None
 
     def _tell_dialogs(self):
         """Let the open pop-up windows follow a change made in this window."""
         for w in (self._crop_win, self._mask_win, self._kinetics_win, self._global_win,
-                  self._scatter_win):
+                  self._scatter_win, self._solvent_win):
             if w is not None and w.alive:
                 w.model_changed()
 
@@ -249,24 +270,13 @@ class TRESViewer(_MapFigure, _Export, _Pins, _FFTPanel):
                                     foreground=PIN, wraplength=p(220), justify="left")
         self.lbl_bginfo.pack(anchor="w")
 
-        # -- Solvent: on / off. The solvent itself is loaded and scaled in
-        #    the Crop window; this only switches it, so the data can be
-        #    compared with and without.
+        # -- Solvent: two parts, one over the other. Subtract solvent: the
+        #    record from data_base/solvent (or Load file...) on / off - it is
+        #    moved and scaled in the Subtract solvent window. Remove scatter:
+        #    the solvent's Rayleigh / Raman bands, fitted in the Scatter window.
         g = group(row, "Solvent")
         groups.append(g)
-        self.var_solv = tk.BooleanVar(value=False)
-        self.chk_solv = ttk.Checkbutton(g, text="Subtract solvent",
-                                        variable=self.var_solv,
-                                        command=self.apply_params, state="disabled")
-        self.chk_solv.pack(anchor="w", pady=(0, p(2)))
-        self.var_solvinfo = tk.StringVar(value=self.NO_SOLVENT)
-        ttk.Label(g, textvariable=self.var_solvinfo, style="Val.TLabel",
-                  foreground=PIN, wraplength=p(160), justify="left").pack(anchor="w")
-        # the solvent's Rayleigh / Raman bands, fitted in the Scatter window
-        self.var_scat = tk.BooleanVar(value=False)
-        self.chk_scat = ttk.Checkbutton(g, text="Remove scatter", variable=self.var_scat,
-                                        command=self.apply_params, state="disabled")
-        self.chk_scat.pack(anchor="w", pady=(p(2), 0))
+        self._build_solvent_panel(g, line, p)     # viewer_solvent.py
 
         # -- Display: how the map is shown --
         g = group(row, "Display")
@@ -297,30 +307,6 @@ class TRESViewer(_MapFigure, _Export, _Pins, _FFTPanel):
                        "FFT map: click = hold frequency").pack(anchor="w", pady=(p(1), 0))
 
         self._build_pin_row()       # (viewer_pins.py)
-
-    NO_SOLVENT = "no solvent - load one in Crop..."
-
-    def _sync_solvent_ui(self):
-        """Mirror the model's solvent state into the checkbox and its label
-        (and its scatter removal into that checkbox)."""
-        m = self.model
-        if m and m.scatter:
-            self.chk_scat.configure(state="normal")
-            self.var_scat.set(m.scatter_sub)
-        else:
-            self.var_scat.set(False)
-            self.chk_scat.configure(state="disabled")
-        if not m or m.solvent is None:
-            self.var_solv.set(False)
-            self.chk_solv.configure(state="disabled")
-            self.var_solvinfo.set(self.NO_SOLVENT)
-            return
-        self.chk_solv.configure(state="normal")
-        self.var_solv.set(m.solvent_sub)
-        info = f'x{m.solvent_scale:g}  {short_name(m.solvent["path"])}'
-        if m.solvent_active:
-            info += f"  ({m.neg_frac:.0%} of bins below 0)"
-        self.var_solvinfo.set(info)
 
     # -- loading ----------------------------------------------------------
     def open_dialog(self):
@@ -439,7 +425,10 @@ class TRESViewer(_MapFigure, _Export, _Pins, _FFTPanel):
         # the pop-up windows, the pins and the staged CSVs belong to the old file's data
         self._close_dialogs(); self._forget_pins_and_staging()
         # (a solvent belongs to the sample it was matched against, so the new
-        # model starts without one and redraw() disables the checkbox again)
+        # model starts without one; the data_base records that fit it are
+        # offered instead, with the checkbox off)
+        self._solvent_path = path
+        self._refresh_solvent_choices()
 
         self.cursor = None
         self.pinned = False

@@ -8,7 +8,7 @@ import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PKG = os.path.join(ROOT, "tcspc_analysis")
-DOC = ROOT + r"\ARCHITECTURE.md"
+DOC = os.path.join(ROOT, "ARCHITECTURE.md")
 
 
 def n_lines(path):

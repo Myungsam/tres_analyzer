@@ -1,4 +1,9 @@
-"""GUI checks for the solvent subtraction (real Tk widgets, no mainloop). US-002."""
+"""GUI checks for the solvent subtraction (real Tk widgets, no mainloop). US-002.
+
+1.9: the solvent is no longer loaded and scaled in the Crop window but with
+"Load file..." in the main window's Solvent group (or taken from data_base)
+and moved / scaled in the Subtract solvent window; these checks follow it
+there. test_solvent.py checks what 1.9 added."""
 import copy
 import os
 import sys
@@ -163,8 +168,10 @@ for width in (980, 1440):
                   and app_n.lbl_bginfo.winfo_class() == "TLabel" and app_n.lbl_bginfo.master is bg_box)
     if not layout_ok:
         print("  background group at", width, snap_new)
-    r3 = snapshot(group_box(tab_n, "Solvent"))
-    row3_ok &= len(r3) == 2 and r3[0][0] == "TCheckbutton" and all(m and w == rw for _, _, m, w, rw in r3)
+    # 1.9: two group boxes in it, Subtract solvent over Remove scatter
+    r3 = snapshot(group_box(tab_n, "Subtract solvent")) + snapshot(group_box(tab_n, "Remove scatter"))
+    row3_ok &= ([c for c, *_ in r3] == ["TButton", "TCheckbutton", "TCombobox", "TLabel", "TCheckbutton"]
+                and all(m and w == rw for _, _, m, w, rw in r3))
     if width == 980:
         print("  solvent group @980:", r3)
     if width == 1440:
@@ -200,11 +207,10 @@ def texts(widget, acc=None):
 
 
 labels = texts(dlg.win)
-check("Crop window has Load solvent / Clear buttons",
-      ("TButton", "Load solvent...") in labels and ("TButton", "Clear") in labels)
-check("no solvent: name 'none', SCALE widgets disabled",
-      dlg.var_solv_name.get() == "none" and dlg.scale.instate(["disabled"])
-      and str(dlg.ent_scale.cget("state")) == "disabled")
+check("Crop window: the solvent line opens the Subtract solvent window (1.9: no Load solvent there)",
+      ("TButton", "Subtract solvent...") in labels and ("TButton", "Load solvent...") not in labels)
+check("no solvent: the Crop window's solvent line says none",
+      dlg.var_solv_name.get().startswith("none"))
 heat = dlg._base_im.get_array()
 check("no solvent: heatmap identical to the backup's Crop window",
       np.array_equal(np.ma.getmaskarray(heat), old_heat[1])
@@ -230,94 +236,125 @@ pump(0.2)
 
 
 def state():
-    return (dlg._solvent, dlg._scale, dlg.var_solv_name.get(), dlg.var_scale.get())
+    m = app.model
+    return (m.solvent, m.solvent_scale, m.solvent_sub, app.var_solvinfo.get())
+
+
+def load(path):
+    """Load file... in the main window's Solvent group."""
+    next_open["path"] = path
+    app.load_solvent_file()
+    pump(0.05)
+
+
+def solvent_window():
+    app.open_solvent()
+    pump(0.2)
+    return app._solvent_win
 
 
 # ---- refusals ----------------------------------------------------------------
 before = state()
-boxes.clear(); next_open["path"] = ""
-dlg._load_solvent()
+boxes.clear()
+load("")
 check("cancelled file dialog changes nothing", state() == before and not boxes)
 
-boxes.clear(); next_open["path"] = SAMPLE_B
-dlg._load_solvent()
-check("grid mismatch: showerror names the difference, state unchanged",
-      len(boxes) == 1 and boxes[0][0] == "showerror" and "curves" in boxes[0][2]
-      and boxes[0][3].get("parent") is dlg.win and state() == before, boxes[0][2] if boxes else "")
-
-boxes.clear(); next_open["path"] = "BAD"
-dlg._load_solvent()
+boxes.clear()
+load("BAD")
 check("unreadable file: showerror, state unchanged",
       len(boxes) == 1 and boxes[0][0] == "showerror" and state() == before)
 
+# ---- another grid: resampled to the sample's (solvent_grid), said once -----------
+boxes.clear()
+load(SAMPLE_B)
+info = [b for b in boxes if b[0] == "showinfo"]
+check("grid mismatch: resampled to the sample's grid, an info box names what changed, subtraction off",
+      info and "curves" in info[0][2] and info[0][3].get("parent") is app.win
+      and app.model.solvent is not None and app.model.solvent.get("regridded")
+      and app.model.solvent["counts"].shape == app.model.phu["counts"].shape
+      and not app.model.solvent_sub and "(resampled)" in app.var_solvinfo.get(),
+      (info[0][2] if info else str(boxes)) + " | " + app.var_solvinfo.get())
+app.model.set_solvent(None)
+app._rebuild_for_solvent()
+pump(0.05)
+check("... and dropped again for the checks below", state() == before, str(state()))
+
 # ---- accept -------------------------------------------------------------------
-boxes.clear(); next_open["path"] = "SOLV"
+boxes.clear()
 E_main = app.model.E.copy()
-dlg._load_solvent()
-pump(0.1)
-check("matching solvent accepted without a message box", dlg._solvent is not None and not boxes)
-check("file name label shows the (shortened) name, SCALE enabled",
-      dlg.var_solv_name.get() == "solvent_blank_measure..." and len(dlg.var_solv_name.get()) == 24
-      and dlg.scale.instate(["!disabled"]) and str(dlg.ent_scale.cget("state")) == "normal")
+load("SOLV")
+check("matching solvent accepted without a message box, subtraction left off",
+      app.model.solvent is not None and not boxes and not app.model.solvent_sub
+      and not app.var_solv.get() and str(app.chk_solv.cget("state")) == "normal")
+check("main label shows the scale and the (shortened) name; the list shows it as (file)",
+      app.var_solvinfo.get() == "x1  solvent_blank_measure..."
+      and app.var_solv_pick.get() == "solvent_blank_measured_2026-09-30_long_name  (file)",
+      app.var_solvinfo.get() + " | " + app.var_solv_pick.get())
+check("live map untouched while the subtraction is off", eq(app.model.E, E_main))
+check("the Crop window names the solvent", dlg.var_solv_name.get().startswith("solvent_blank_measure..."),
+      dlg.var_solv_name.get())
 leg = dlg.ax_ss.get_legend()
-check("legend lists sample / s x solvent / subtracted",
+check("Crop legend lists sample / s x solvent / subtracted",
       [t.get_text() for t in leg.get_texts()] == ["sample", "s x solvent", "subtracted"]
       and dlg.ln_solv.get_visible() and dlg.ln_sub.get_visible())
 
-# ---- slider <-> entry ----------------------------------------------------------
-sub_1 = np.array(dlg.ln_sub.get_ydata(), float).copy()
-solv_1 = np.array(dlg.ln_solv.get_ydata(), float).copy()
-heat_1 = np.ma.getdata(dlg._base_im.get_array()).copy()
-dlg.scale.set(0.5)
-check("slider -> scale and entry", dlg._scale == 0.5 and dlg.var_scale.get() == "0.5")
-check("slider move is debounced (nothing redrawn yet)",
-      eq(dlg.ln_sub.get_ydata(), sub_1) and dlg._after is not None)
-pump(0.35)
-sub_05 = np.array(dlg.ln_sub.get_ydata(), float).copy()
-check("after the debounce: subtracted / solvent lines and heatmap changed, no Apply",
-      not eq(sub_05, sub_1) and not eq(dlg.ln_solv.get_ydata(), solv_1)
-      and not np.array_equal(np.ma.getdata(dlg._base_im.get_array()), heat_1))
-check("s x solvent line scales with s", np.allclose(np.array(dlg.ln_solv.get_ydata(), float) * 2,
-                                                   solv_1, equal_nan=True))
-check("live model untouched by the preview",
-      app.model.solvent is None and eq(app.model.E, E_main))
-
-dlg.var_scale.set("3.5"); dlg._on_scale_entry()
+# ---- the Subtract solvent window: slider <-> entry --------------------------------
+sw = solvent_window()
+check("Subtract solvent window opens with the main window's numbers",
+      sw is not None and sw.alive and sw._vals == {"dwl": 0.0, "dt": 0.0, "scale": 1.0})
+res_1 = np.array(sw._maps["result"], float).copy()
+sw._sliders["scale"].set(0.5)
+check("slider -> scale and entry", sw._vals["scale"] == 0.5 and sw._vars["scale"].get() == "0.5")
+check("slider move is debounced (nothing recomputed yet)",
+      eq(sw._maps["result"], res_1) and sw._pending is not None)
+pump(0.3)
+check("after the debounce: result changed, live model untouched (no Apply)",
+      not eq(sw._maps["result"], res_1) and not app.model.solvent_sub and eq(app.model.E, E_main))
+sw._vars["scale"].set("3.5"); sw._on_entry("scale")
 check("entry 3.5 is used, slider parks at 2",
-      dlg._scale == 3.5 and abs(float(dlg.scale.get()) - 2.0) < 1e-9 and dlg.var_scale.get() == "3.5")
+      sw._vals["scale"] == 3.5 and abs(float(sw._sliders["scale"].get()) - 2.0) < 1e-9
+      and sw._vars["scale"].get() == "3.5")
 for bad in ("abc", "-1", "inf", "nan", ""):
-    dlg.var_scale.set(bad); dlg._on_scale_entry()
-    check(f"entry {bad!r} is put back", dlg._scale == 3.5 and dlg.var_scale.get() == "3.5")
-dlg.var_scale.set("1.5"); dlg._on_scale_entry()
-check("entry 1.5 moves the slider", dlg._scale == 1.5 and abs(float(dlg.scale.get()) - 1.5) < 1e-9)
+    sw._vars["scale"].set(bad); sw._on_entry("scale")
+    check(f"entry {bad!r} is put back", sw._vals["scale"] == 3.5 and sw._vars["scale"].get() == "3.5")
+sw._vars["scale"].set("1.5"); sw._on_entry("scale")
+check("entry 1.5 moves the slider",
+      sw._vals["scale"] == 1.5 and abs(float(sw._sliders["scale"].get()) - 1.5) < 1e-9)
+sw._on_close(); pump(0.1)
+check("Close without Apply leaves the main window as it was",
+      app.model.solvent_scale == 1.0 and not app.model.solvent_sub and eq(app.model.E, E_main))
 
 # ---- acquisition-time warning ---------------------------------------------------
-boxes.clear(); next_open["path"] = "SOLV_ACQ"
-dlg._load_solvent()
+boxes.clear()
+load("SOLV_ACQ")
 acq_s = (SAMPLE["acq_ms"] or 1000) / 1000
 check("acq-time difference: showwarning with both times, accepted, scale back to 1",
       len(boxes) == 1 and boxes[0][0] == "showwarning"
       and f"{acq_s * 2:g} s" in boxes[0][2] and f"{acq_s:g} s" in boxes[0][2]
-      and dlg._solvent["path"].endswith("blank8s.phu") and dlg._scale == 1.0
-      and dlg.var_scale.get() == "1", boxes[0][2].replace("\n", " / ") if boxes else "")
+      and app.model.solvent["path"].endswith("blank8s.phu") and app.model.solvent_scale == 1.0,
+      boxes[0][2].replace("\n", " / ") if boxes else "")
 
 # ---- Apply == preview, over setting combinations ---------------------------------
-boxes.clear(); next_open["path"] = "SOLV"
-dlg._load_solvent()
-dlg.var_scale.set("0.8"); dlg._on_scale_entry()
+boxes.clear()
+load("SOLV")
 
 
 def apply_and_compare(tag):
-    dlg._update_overlay()
-    want = np.array(dlg.ln_sub.get_ydata(), float).copy()
-    wl = np.array(dlg.ln_sub.get_xdata(), float).copy()
-    dlg._apply()
+    sw = solvent_window()
+    sw._vars["scale"].set("0.8"); sw._on_entry("scale")
+    sw._update()
+    want = np.array(sw._maps["result"], float).copy()
+    sw.apply()
     pump(0.05)
     m = app.model
-    ok = eq(m.spec_total, want) and eq(m.wls, wl) and m.solvent_active \
-        and m.solvent_scale == 0.8
-    check(f"Apply == preview 'subtracted' ({tag})", ok,
-          f"below 0 {m.neg_frac:.0%}, {m.n_w}x{m.n_t}")
+    ok = (want.shape == m.E.shape and np.allclose(m.E, want, rtol=1e-9, atol=1e-7, equal_nan=True)
+          and m.solvent_active and m.solvent_scale == 0.8)
+    sw._on_close(); pump(0.05)
+    # the Crop window's preview is the main window's steady state after Apply
+    dlg._update_overlay()
+    ok_crop = eq(m.spec_total, np.array(dlg.ln_sub.get_ydata(), float))
+    check(f"Apply == the window's result ({tag})", ok, f"below 0 {m.neg_frac:.0%}, {m.n_w}x{m.n_t}")
+    check(f"Crop preview 'subtracted' == main steady state ({tag})", ok_crop)
 
 
 apply_and_compare("default settings")
@@ -350,6 +387,9 @@ app.model.masks.append((float(w[8]), float(w[11]))); app.model.rebuild(); app.re
 apply_and_compare("with a wavelength mask")
 dlg.var_wl_lo.set(f"{dlg.wl_full[0] + 40:g}"); dlg.var_wl_hi.set(f"{dlg.wl_full[1] - 60:g}")
 dlg.var_t_lo.set("1000"); dlg.var_t_hi.set("9000")
+dlg._apply(); pump(0.05)
+check("Crop Apply keeps the solvent as it was",
+      app.model.solvent_active and app.model.solvent_scale == 0.8)
 apply_and_compare("wavelength + time crop")
 app.var_bin.set("64 ps"); app.apply_params(); pump(0.05)
 apply_and_compare("BIN 64 ps")
@@ -443,23 +483,20 @@ else:
     print("SKIP scipy not installed - fit runs and fit-result CSVs not exercised")
 kd._on_close()
 
-# ---- Reset (full) must not commit an unapplied solvent ------------------------------
-dlg._clear_solvent(); dlg._apply(); pump(0.05)
-check("Clear + Apply removes the solvent from the live model, checkbox disabled",
-      app.model.solvent is None and not app.model.solvent_sub
-      and str(app.chk_solv.cget("state")) == "disabled" and not app.var_solv.get())
-next_open["path"] = "SOLV"; dlg._load_solvent(); dlg.var_scale.set("0.6"); dlg._on_scale_entry()
+# ---- Reset (full) of the Crop window leaves the solvent -----------------------------
 dlg._reset(); pump(0.05)
-check("Reset (full) resets the crop but leaves the unapplied solvent a preview",
-      app.model.solvent is None and app.model.crop_wl is None and app.model.t_min_ps == 0.0
-      and dlg._solvent is not None and dlg._scale == 0.6)
+check("Crop Reset (full) resets the crop and leaves the solvent",
+      app.model.crop_wl is None and app.model.t_min_ps == 0.0 and app.model.solvent_active
+      and app.model.solvent_scale == 0.8)
 
 # ---- self subtraction at s = 1: everything zero, redraw must survive -----------------
-next_open["path"] = "SELF"; dlg._load_solvent(); dlg._apply(); pump(0.2)
+load("SELF")
+sw = solvent_window(); sw.apply(); pump(0.2)
 fin = np.isfinite(app.model.E)
 check("self subtraction s=1: E all zero, vmax 1, full redraw without error",
       bool((app.model.E[fin] == 0).all()) and app.model.vmax == 1.0 and not cb_errors,
       cb_errors[0][-300:] if cb_errors else "")
+sw._on_close(); pump(0.05)
 
 # ---- reopening the Crop window keeps the unsubtracted colour scale -------------------
 exp = NEW.TRESModel(app.model.phu)
@@ -470,18 +507,19 @@ vmax0 = exp.vmax
 dlg._on_close(); pump(0.1)
 app.open_crop(); pump(0.3)
 dlg = app._crop_win
-check("reopened Crop window: solvent + scale restored, colour scale from the raw map",
+check("reopened Crop window: solvent + scale shown, colour scale from the raw map",
       dlg._solvent is app.model.solvent and dlg._scale == 1.0 and dlg._vmax0 == vmax0
-      and vmax0 > 1.0 and dlg._full.vmax == 1.0 and dlg.var_solv_name.get() == "self.phu",
+      and vmax0 > 1.0 and dlg._full.vmax == 1.0 and dlg.var_solv_name.get().startswith("self.phu"),
       f"{dlg._vmax0} vs {vmax0}, full.vmax {dlg._full.vmax}, {dlg.var_solv_name.get()}")
 
 # ---- a pending debounce must not fire into a closed window -----------------------------
-dlg.scale.set(0.3)
-pending = dlg._after is not None
-app.load(SAMPLE_B)                       # closes the Crop window, drops the solvent
+sw = solvent_window()
+sw._sliders["scale"].set(0.3)
+pending = sw._pending is not None
+app.load(SAMPLE_B)                       # closes the windows, drops the solvent
 pump(0.4)
-check("new sample: solvent dropped, checkbox disabled, Crop window closed",
-      app.model.solvent is None and not app.model.solvent_sub and not dlg.alive
+check("new sample: solvent dropped, checkbox disabled, Crop and Subtract solvent windows closed",
+      app.model.solvent is None and not app.model.solvent_sub and not dlg.alive and not sw.alive
       and str(app.chk_solv.cget("state")) == "disabled"
       and app.var_solvinfo.get() == app.NO_SOLVENT and pending)
 

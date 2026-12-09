@@ -714,9 +714,19 @@ def fit_scatter(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, bands, *,
 # ==========================================================================
 def default_db_path():
     """Where the database is kept: the file named by the environment variable
-    TCSPC_SOLVENT_DB, else solvent_scatter_db.json in the program's own folder
-    (the one that holds Data, see paths.user_dir)."""
-    return os.environ.get("TCSPC_SOLVENT_DB") or os.path.join(user_dir(), DB_FILE)
+    TCSPC_SOLVENT_DB, else solvent_scatter_db.json in the data_base folder
+    (solvent_db.data_base_dir, in the program's own folder). One left in the
+    program folder itself, where it was kept before data_base, is read
+    there as long as data_base has none."""
+    env = os.environ.get("TCSPC_SOLVENT_DB")
+    if env:
+        return env
+    from .solvent_db import data_base_dir
+    path = os.path.join(data_base_dir(), DB_FILE)
+    old = os.path.join(user_dir(), DB_FILE)
+    if not os.path.exists(path) and os.path.exists(old):
+        return old
+    return path
 
 
 def entry_from_fit(res, solvent, excitation_nm, source="", note="", wl_offset=0.0):

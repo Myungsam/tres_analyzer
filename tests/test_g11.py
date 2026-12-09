@@ -441,7 +441,7 @@ if section("C-23"):
     check("the Crop window is made of three parts beside its own class: view, time slice, solvent",
           all(p is not None and issubclass(NEW.CropDialog, p) for p in parts)
           and "_zoomed" in vars(parts[0] or object) and "_show_slice" in vars(parts[1] or object)
-          and "_load_solvent" in vars(parts[2] or object) and "_zoomed" not in vars(NEW.CropDialog))
+          and "_sync_solvent_controls" in vars(parts[2] or object) and "_zoomed" not in vars(NEW.CropDialog))
     import inspect as _inspect
     n_lines = len(_inspect.getsource(NEW.CropDialog).splitlines())
     check("... and its own class is under 650 lines (it was 900)", n_lines < 650, str(n_lines))

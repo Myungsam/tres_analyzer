@@ -62,7 +62,10 @@ class _MapFigure:
                 e.bind(ev, lambda ev_: self._on_z_box())
 
         button(c, "Reset zoom", self.reset_view).pack(side="left", padx=(0, p(4)))
-        button(c, "Auto contrast", self.reset_contrast).pack(side="left")
+        button(c, "Auto contrast", self.reset_contrast).pack(side="left", padx=(0, p(4)))
+        # the file on show into the solvent database, with its FFTs (viewer_solvent.py)
+        self.btn_save_solvent = button(c, "Save solvent", self.save_solvent)
+        self.btn_save_solvent.pack(side="left")
         self._build_fft_controls(f, label, p)      # viewer_fft.py
 
     def _map_style(self):
