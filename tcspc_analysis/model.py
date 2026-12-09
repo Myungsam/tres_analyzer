@@ -21,9 +21,9 @@ def solvent_mismatch(sample, solvent):
     """Compare a solvent .phu against the sample it is to be subtracted from.
 
     Returns (errors, notes), two lists of messages. The subtraction is bin for
-    bin, with no resampling, so any error - a different number of curves,
-    wavelength list, time resolution or bin count - means the solvent has to be
-    refused. A note (a different acquisition time) is only reported: the scale
+    bin, so any error - a different number of curves, wavelength list, time
+    resolution or bin count - means the solvent has to be put on the sample's
+    grid first (solvent_grid.regrid_solvent) or refused. A note (a different acquisition time) is only reported: the scale
     factor can make up for it.
     """
     errors, notes = [], []
@@ -328,9 +328,10 @@ class TRESModel:
         self.E_counts = self.E_raw.copy()
 
         # -- solvent: the same curves, bins and rebinning as the sample block,
-        #    so the two line up cell for cell (solvent_mismatch() made sure the
-        #    grids agree). S_block is that as measured, S_raw the same moved
-        #    by the solvent's wavelength and time shifts; both stay unscaled -
+        #    so the two line up cell for cell (a solvent on another grid was
+        #    resampled to this one by solvent_grid before it got here). S_block
+        #    is that as measured, S_raw the same moved by the solvent's
+        #    wavelength and time shifts; both stay unscaled -
         #    the Crop preview and the Subtract solvent window draw them - and
         #    the subtraction itself only happens while it is switched on.
         if self.solvent is not None:

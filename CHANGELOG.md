@@ -20,6 +20,7 @@
 - 용매 데이터베이스 `data_base/solvent`(프로그램 폴더, git에 올리지 않음): 용매 측정 `.phu`와 같은 이름의 `.npz`(시간축·파장축 복소 FFT와 설정). Display 묶음의 **Save solvent**가 연 측정을 이름(기본 파일 이름)을 물은 뒤 이번 실행의 메모리와 이 폴더에 저장. Scatter 창의 `solvent_scatter_db.json`도 `data_base/`에 두고, 프로그램 폴더에만 있으면 그것을 읽음.
 - 본 화면 Solvent 묶음을 위 **Subtract solvent**(Load file..., 체크박스, 용매 목록)와 아래 **Remove scatter** 두 칸으로 나눔. 시료를 열면 격자와 들뜸 파장이 같은 데이터베이스 용매를 찾아 체크박스를 켤 수 있게 함(체크는 꺼둠, 시료 이름에 든 용매가 먼저). **Load file...**로 연 용매는 데이터베이스 용매 대신 쓰이고 체크가 꺼짐.
 - **Subtract solvent...** 창(새): 용매를 파장(nm)·시간(ps)으로 옮기고(Fourier 위상) 배율을 곱해 빼며, 막대와 칸으로 바꾸면 바로 다시 그림. 위 줄 TRES 지도 3개(sample, 옮긴 solvent, result), 가운데 줄 FFT 3개(time / wavelength 축, Complex difference 또는 Amplitude difference), 아래 줄 커서 단면. Fit all / Fit scale(펄스 부근 최소제곱), Reset, Back to applied, Apply. 옮기지 않으면(0 nm, 0 ps) 빼기 결과는 이전과 같음.
+- 격자가 다른 용매(시간 해상도, bin 수, 파장 간격·범위)를 거절하지 않고 시료 격자로 바꿔 씀(`solvent_grid`): 시간은 누적 counts를 단조 3차 보간으로 읽어 구간마다 counts 보존, 남는 시간은 용매 배경, 파장은 이웃 곡선의 직선 보간, 범위 밖은 0, IRF는 IRF로. 목록에 `(DB, resampled)`, 상태 줄과 내보내기 조건 줄에 resampled. 겹치는 파장이 없을 때만 거절. 격자가 같으면 이전과 같음.
 - Crop 창의 solvent 불러오기·배율 칸을 없애고, 지금 쓰는 용매의 이름·배율·이동과 **Subtract solvent...** 버튼을 둠. Crop 창의 Apply는 용매를 바꾸지 않음. 내보내기의 처리 조건 줄에 용매 이동(`moved +0.1 nm -12 ps`)을 적음.
 
 ## 1.7에서 달라진 것

@@ -9,7 +9,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 이 문서는 프로그램의 구성 요소와 그 사이의 데이터 흐름을 설명한다. 모든 다이어그램 아래에는 같은 내용을 표로 다시 적었다.
 
-- 대상: `tcspc_analysis/` 패키지 (파일 40개, 13,136줄)
+- 대상: `tcspc_analysis/` 패키지 (파일 41개, 13,350줄)
 - 실행: 프로젝트 폴더에서 `python -m tcspc_analysis [file.phu]`, 또는 같은 일을 하는 스크립트 `run_tcspc_analysis.py`
 - GUI: Tkinter(ttk) + matplotlib(TkAgg 백엔드)
 
@@ -32,9 +32,10 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `pins.py` | 115 | 고정한 decay: 중심 파장 ± 밴드 폭/2 안에 있는 측정 곡선의 평균, 같은 밴드의 용매 decay, 내보낼 표 | `band_indices`, `band_label`, `sample_decay`, `solvent_decay`, `solvent_matrix`, `decay_table`, `pin_name` |
 | `opju_builder.py` | 554 | Origin 프로젝트 만들기: 설치된 Origin을 COM(`comtypes`)으로 띄워 임시 저장한 CSV마다 Book1 시트와 그래프를 만들고 저장 (TA_Analyzer_rev5의 `ta_opju_builder.py` 방식) | `build`, `Origin`, `running_origin`, `load_comtypes`, `read_csv`, `make_graph`, `prepare_templates` |
 | `solvent_fft.py` | 219 | 용매 옮기기와 FFT: 시간·파장 방향의 Fourier shift(끝값으로 채워 감싸 돌지 않게), 복소 FFT(시간축, 파장축), 이동·크기 최소제곱 맞춤, 용매 자리에 남은 RMS | `shift_time`, `shift_wavelength`, `moved_solvent`, `time_spectrum`, `wavelength_spectrum`, `fit_move_scale`, `residual_in_solvent`, `solvent_model` |
-| `solvent_db.py` | 316 | 용매 데이터베이스(`data_base/solvent`): 레코드(.phu 사본 + 시간축·파장축 복소 FFT .npz) 찾기, 시료에 맞는 레코드 고르기(격자, 들뜸 파장, 이름 순서), Save solvent(메모리 `SESSION`과 폴더) | `Entry`, `scan`, `candidates`, `save_solvent`, `fft_record`, `read_fft`, `data_base_dir`, `solvent_dir`, `SESSION` |
+| `solvent_db.py` | 326 | 용매 데이터베이스(`data_base/solvent`): 레코드(.phu 사본 + 시간축·파장축 복소 FFT .npz) 찾기, 시료에 맞는 레코드 고르기(들뜸 파장, 이름, 같은 격자 먼저; 다른 격자는 `regrid` 표시), Save solvent(메모리 `SESSION`과 폴더) | `Entry`, `scan`, `candidates`, `save_solvent`, `fft_record`, `read_fft`, `data_base_dir`, `solvent_dir`, `SESSION` |
+| `solvent_grid.py` | 178 | 다른 격자(시간 해상도·bin 수·파장 간격)의 용매를 시료 격자로 변환: 누적합을 단조 3차(PCHIP)로 읽어 시간 bin마다 counts 보존, 파장은 이웃 두 곡선의 직선 보간, IRF는 IRF로, 기록이 짧으면 배경으로 채움, 파장 범위 밖은 0 | `regrid_solvent`, `regrid_problems`, `rebin_time`, `interp_wavelength` |
 | `scatter_lfft.py` | 206 | 파장축 FFT로 본 산란: 스펙트럼마다 넓은 발광(낮은 k)과 좁은 선(높은 k)을 나누고, 밴드의 시간 모양을 시간 모델 없이 재서 IRF 모양과 비교(FFT 보기에서 보는 용도) | `split_sharp`, `lambda_fft`, `band_time_shapes` |
-| `model.py` | 481 | 모델: TRES 데이터의 리비닝, 자르기, solvent 차감(파장·시간으로 옮긴 solvent), 마스크, 산란 제거, 배경 제거. solvent 파일 호환성 검사, 지도의 파장 축 배치 | `TRESModel`, `solvent_mismatch`, `wavelength_grid`, `BG_WINDOW_PS` |
+| `model.py` | 482 | 모델: TRES 데이터의 리비닝, 자르기, solvent 차감(파장·시간으로 옮긴 solvent), 마스크, 산란 제거, 배경 제거. solvent 파일 호환성 검사, 지도의 파장 축 배치 | `TRESModel`, `solvent_mismatch`, `wavelength_grid`, `BG_WINDOW_PS` |
 | `theme.py` | 238 | 색상 상수(버튼 역할 색 포함), 이름 붙인 글꼴, ttk 테마와 역할별 버튼 스타일, 그림 축 꾸미기, 화면 배율 처리 | `apply_theme`, `shade_wl_masks`, `style_plot_ax`, `preview_norm_cmap`, `dpi_aware`, `ui_scale`, `px`, `scaled_geometry`, `ROLES`, `UI_FONT`, `FIXED_FONT` |
 | `ui.py` | 202 | 창들이 함께 쓰는 위젯 조각: 역할 색 버튼, 제목 있는 묶음, 화살표로 값을 바꾸는 숫자 칸, 그림 도구 막대 | `button`, `group`, `spin`, `NavToolbar`, `attach_toolbar` |
 | `flim.py` | 566 | FLIM PTU 처리(T3 레코드 읽기, 픽셀별 감쇠 큐브, 이미지 계산, GPU 감지)와 FLIM 탭 화면 | `load_ptu_records`, `process_records_cpu`, `process_records_gpu`, `compute_intensity`, `compute_lifetime_map`, `detect_gpu`, `start_gpu_detection`, `FLIMViewer` |
@@ -45,16 +46,16 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `dialogs/crop_slice.py` | 85 | Crop 창의 일부: 마우스 위치의 시각별 스펙트럼(보관한 그림 위에 얹어 그림) | `_CropSlice` |
 | `dialogs/crop_solvent.py` | 26 | Crop 창의 일부: 본 화면의 solvent(이름, scale, 이동)를 보여 주는 줄. 1.9부터 solvent는 본 화면과 Subtract solvent 창에서 고름 | `_CropSolvent` |
 | `dialogs/crop.py` | 619 | Crop 창 (범위 선택, 본 화면의 solvent로 차감한 미리보기, Apply). 위 세 모듈의 클래스를 물려받음 | `CropDialog` |
-| `dialogs/solvent.py` | 631 | Subtract solvent 창: solvent를 파장·시간으로 옮기고 크기를 바꾸며 sample, 옮긴 solvent, 결과를 TRES 지도와 FFT(시간축 또는 파장축)로 실시간 비교. Fit all / Fit scale, Apply | `SolventDialog`, `RANGES` |
+| `dialogs/solvent.py` | 634 | Subtract solvent 창: solvent를 파장·시간으로 옮기고 크기를 바꾸며 sample, 옮긴 solvent, 결과를 TRES 지도와 FFT(시간축 또는 파장축)로 실시간 비교. Fit all / Fit scale, Apply | `SolventDialog`, `RANGES` |
 | `dialogs/mask.py` | 172 | Mask 창 | `MaskDialog` |
 | `dialogs/kinetics.py` | 411 | Kinetics 창 | `KineticsDialog` |
 | `dialogs/global_analysis.py` | 533 | Global analysis 창 | `GlobalAnalysisDialog` |
 | `dialogs/scatter.py` | 725 | Scatter 창: 밴드 찾기·불러오기, 산란 피팅, 밴드 종류 표시, 지도에서 빼기, 용매 데이터베이스 저장·삭제 | `ScatterDialog`, `BandTable` |
 | `viewer_figure.py` | 959 | TRES 탭의 일부: 그림(지도, decay, spectrum, steady state, 컬러바)을 그리는 일과 마우스 조작(커서, 고정, 확대 사각형) | `_MapFigure` |
-| `viewer_export.py` | 468 | TRES 탭의 일부: 지도 그림, TRES·pin CSV(각각 `.opju`용으로 임시 저장), 저장 창의 시작 폴더(`_save_dir`), 피팅 창의 내보내기가 거치는 경로, opju dataset info 창 열기 | `_Export`, `CSV_NUMBER` |
+| `viewer_export.py` | 470 | TRES 탭의 일부: 지도 그림, TRES·pin CSV(각각 `.opju`용으로 임시 저장), 저장 창의 시작 폴더(`_save_dir`), 피팅 창의 내보내기가 거치는 경로, opju dataset info 창 열기 | `_Export`, `CSV_NUMBER` |
 | `viewer_pins.py` | 200 | TRES 탭의 일부: 그림 아래의 Pin 줄(Pin, All of pin removed, λ·밴드 폭 칸)과 Decay 패널의 고정한 decay·용매 decay, 지도 위의 밴드 표시 | `_Pins` |
 | `fft.py` | 102 | 지도의 시간축 FFT(창 함수, 평균 빼기, 0 채우기 선택. FFT 보기는 그대로의 진폭 `raw_amplitude`) | `time_fft`, `raw_amplitude`, `frequency_index` |
-| `viewer_solvent.py` | 308 | TRES 탭의 일부: Solvent 묶음(위 Subtract solvent: Load file..., 체크박스, data_base 레코드 목록 / 아래 Remove scatter)과 Display 묶음의 Save solvent | `_SolventPanel` |
+| `viewer_solvent.py` | 328 | TRES 탭의 일부: Solvent 묶음(위 Subtract solvent: Load file..., 체크박스, data_base 레코드 목록 / 아래 Remove scatter)과 Display 묶음의 Save solvent | `_SolventPanel` |
 | `viewer_fft.py` | 632 | TRES 탭의 일부: FFT 보기(지도 오른쪽의 FFT 지도와 한 주파수의 단면). Scatter index를 켜면 `scatter_index`의 대역, 산란 지수, 밴드 종류와 Raman shift를 겹침. 축을 wavelength로 바꾸면 파장축 FFT의 sharp 성분 지도와 한 지연 시간의 스펙트럼과 그 k 스펙트럼 | `_FFTPanel` |
 | `viewer.py` | 614 | TRES 탭: 설정 줄, 파일 열기, 설정 적용, 팝업 창 관리. 위 다섯 모듈의 클래스를 물려받음 | `TRESViewer` |
 | `freezelog.py` | 216 | 멈춤 기록 | `FreezeLog` |
@@ -71,7 +72,8 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `scatter_lfft.py` | `fitting.py`, `scatter.py` |
 | `model.py` | `util.py`, `scatter.py`, `solvent_fft.py` |
 | `solvent_fft.py` | `model.py` |
-| `solvent_db.py` | `paths.py`, `phu.py` |
+| `solvent_db.py` | `paths.py`, `phu.py`, `solvent_grid.py` |
+| `solvent_grid.py` | `solvent_db.py` |
 | `ui.py` | `theme.py` |
 | `flim.py` | `theme.py`, `ui.py` |
 | `dialogs/common.py` | `fitting.py`, `theme.py`, `ui.py` |
@@ -87,7 +89,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `opju_export.py` | `opju_builder.py`, `theme.py`, `ui.py` |
 | `viewer_figure.py` | `map_style.py`, `util.py`, `theme.py`, `ui.py` |
 | `viewer_pins.py` | `pins.py`, `theme.py`, `ui.py` |
-| `viewer_solvent.py` | `solvent_db.py`, `model.py`, `phu.py`, `solvent_fft.py`, `theme.py`, `ui.py`, `util.py` |
+| `viewer_solvent.py` | `solvent_db.py`, `model.py`, `phu.py`, `solvent_fft.py`, `solvent_grid.py`, `theme.py`, `ui.py`, `util.py` |
 | `viewer_fft.py` | `fft.py`, `fitting.py`, `scatter.py`, `scatter_fft.py`, `scatter_lfft.py`, `theme.py` |
 | `viewer_export.py` | `paths.py`, `map_style.py`, `model.py`, `theme.py`, `pins.py`, `opju_export.py` |
 | `viewer.py` | `phu.py`, `util.py`, `model.py`, `theme.py`, `ui.py`, `opju_export.py`, `viewer_figure.py`, `viewer_export.py`, `viewer_pins.py`, `viewer_fft.py`, `viewer_solvent.py`, `dialogs/crop.py`, `dialogs/mask.py`, `dialogs/kinetics.py`, `dialogs/global_analysis.py`, `dialogs/scatter.py`, `dialogs/solvent.py` |
@@ -568,8 +570,9 @@ Scatter 창의 피팅은 Global analysis 창처럼 작업 스레드에서 돌고
 | 요소 | 담당 | 내용 |
 |---|---|---|
 | 레코드 찾기 | `scan` | 폴더의 `.phu`와 이번 실행에서 저장한 것(`SESSION`). 이름에서 용매(`solvent_of`)와 들뜸 파장(`excitation_of`, `..._ex405nm`)을 읽음 |
-| 맞는 레코드 | `candidates` | 곡선 수, 파장 목록, bin 수, 시간 해상도가 시료와 같고(`grid_matches`), 둘 다 이름에 들뜸 파장이 있으면 1 nm 안으로 같은 것. 시료 파일 이름에 용매 이름이 든 것이 앞(예: `naphophen_toluene_ex405nm` → toluene). 격자는 `.npz`에서 읽고, 없으면 `.phu`를 한 번 읽어 기억 |
+| 맞는 레코드 | `candidates` | 둘 다 이름에 들뜸 파장이 있으면 1 nm 안으로 같고, 격자가 시료와 같거나(`grid_matches`) 파장이 겹쳐 변환할 수 있는 것(`regrid` 표시, 목록에 `resampled`). 같은 격자가 먼저. 시료 파일 이름에 용매 이름이 든 것이 앞(예: `naphophen_toluene_ex405nm` → toluene). 격자는 `.npz`에서 읽고, 없으면 `.phu`를 한 번 읽어 기억 |
 | Save solvent | `_SolventPanel.save_solvent`, `save_solvent` | Display 묶음의 버튼. 지금 열린 파일을 이름(기본은 파일 이름)을 물어 메모리(`SESSION`)에 두고, `.phu`를 폴더로 복사하고 `.npz`를 씀. 폴더에 쓰지 못하면 메모리에만 두고 이유를 알림 |
+| 격자 맞추기 | `regrid_solvent`, `_SolventPanel._on_sample_grid` | 쓰기 직전에 용매를 시료 격자로 변환(`solvent_grid`). 시간: 누적 counts를 단조 3차 보간(PCHIP)으로 시료 bin 경계에서 읽어 차분, 시간 구간마다 counts 보존(해상도·bin 수가 달라도). 시료 기록이 더 길면 용매 배경(앞 10 ns, 기록의 1/5 이하) 비율로 채움. 파장: 이웃 두 곡선의 직선 보간(곡선은 그 파장의 세기), 범위 밖 곡선은 0. 첫 곡선이 IRF면 IRF끼리. 겹치는 파장이 없으면 거절. 변환한 레코드는 `regridded`(무엇을 바꿨는지)와 `grid_src`를 갖고, 상태 줄·창·내보내기 조건 줄에 resampled로 적음 |
 | FFT 기록 | `ensure_fft` | 손으로 넣은 `.phu`처럼 `.npz`가 없는 레코드는 처음 쓸 때 시료의 설정으로 만든 모델(`solvent_model`)에서 씀 |
 
 본 화면의 Solvent 묶음은 위아래 두 칸이다. 위 Subtract solvent 칸은 Load file... 버튼, Subtract solvent 체크박스, 레코드 목록, 상태 줄이고, 아래 Remove scatter 칸은 산란 제거 체크박스다(`_build_solvent_panel`). 파일을 열면 `_refresh_solvent_choices`가 맞는 레코드를 목록에 넣고, 하나 이상이면 체크박스를 켤 수 있게 하되 꺼 둔다. 체크하면 목록의 첫 레코드를 읽어 뺀다(`_take_first_choice`). 목록에서 다른 것을 고르면 그 레코드를 비율 1, 이동 0으로 쓴다(`_on_solvent_pick`). Load file...(`load_solvent_file`)은 다른 곳의 `.phu`를 `solvent_mismatch`로 검사해 받고, 목록에 `(file)`로 넣으며 차감은 끈다. 다른 파일을 열면 solvent는 넘어가지 않는다.

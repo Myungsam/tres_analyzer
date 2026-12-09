@@ -12,10 +12,11 @@ and it is also kept in memory for the rest of the session (SESSION), so it
 can be used at once without being read again. A .phu put into the folder by
 hand is found as well; its .npz is written the first time it is read.
 
-Which records fit a sample (candidates): the same grid - curves, wavelength
-list, time bins and resolution, as solvent_mismatch() demands for a bin by
-bin subtraction - and, when both names carry one ("..._ex405nm"), the same
-excitation wavelength. A record whose solvent name appears in the sample's
+Which records fit a sample (candidates): when both names carry one
+("..._ex405nm"), the same excitation wavelength, and a grid that is the
+sample's or can be converted to it - another time resolution, bin count or
+wavelength sweep is resampled by solvent_grid before the bin by bin
+subtraction; a record with no wavelength in common is not offered. A record whose solvent name appears in the sample's
 file name comes first ("naphophen_toluene_ex405nm" -> toluene).
 
 Pure numpy, no GUI.
@@ -103,6 +104,7 @@ class Entry:
         self.phu_path = phu_path
         self._phu = phu
         self.origin = origin
+        self.regrid = False     # set by candidates(): on another grid, converted when used
 
     def __repr__(self):
         return f"Entry({self.name!r}, {self.origin})"
@@ -116,6 +118,8 @@ class Entry:
         where = {"db": "DB", "memory": "memory", "file": "file"}[self.origin]
         if self.origin == "db" and self.name in SESSION:
             where = "DB + memory"
+        if self.regrid:
+            where += ", resampled"
         return f"{self.name}  ({where})"
 
     def grid(self):
@@ -179,10 +183,14 @@ def scan(folder=None):
     return out
 
 
-def candidates(sample_phu, sample_path="", entries=None):
-    """The records that can be subtracted from ``sample_phu``: same grid and,
-    when both names carry one, the same excitation (within 1 nm). Records
-    whose solvent name is in the sample's file name come first."""
+def candidates(sample_phu, sample_path="", entries=None, first_is_irf=True):
+    """The records that can be subtracted from ``sample_phu``: the same
+    excitation (within 1 nm) when both names carry one, and a grid that is
+    the same or can be converted to it (solvent_grid: another time resolution,
+    bin count or wavelength sweep that shares wavelengths with the sample;
+    those get ``regrid`` set). Records whose solvent name is in the sample's
+    file name come first, and within that the ones on the same grid."""
+    from .solvent_grid import regrid_problems      # (it imports this module)
     entries = scan() if entries is None else entries
     g = grid_of(sample_phu)
     ex = excitation_of(sample_path)
@@ -190,14 +198,16 @@ def candidates(sample_phu, sample_path="", entries=None):
     hits = []
     for e in entries:
         try:
-            if not grid_matches(e.grid(), g):
-                continue
+            ge = e.grid()
         except (OSError, ValueError):       # unreadable record: not offered
+            continue
+        e.regrid = not grid_matches(ge, g)
+        if e.regrid and regrid_problems(g, ge, first_is_irf):
             continue
         if ex is not None and e.ex_nm is not None and abs(ex - e.ex_nm) > 1.0:
             continue
         hits.append(e)
-    hits.sort(key=lambda e: 0 if e.solvent.lower() in stem else 1)
+    hits.sort(key=lambda e: (0 if e.solvent.lower() in stem else 1, e.regrid))
     return hits
 
 

@@ -13,6 +13,9 @@ SV-3  TRESModel: the moved solvent is what is subtracted; the export note says s
 SV-4  the main window (needs Tk and a display): the records that fit are offered with the checkbox off;
       ticking takes the first; another can be picked; Load file... takes one from elsewhere and switches the
       subtraction off; the Solvent group is two boxes, Subtract solvent over Remove scatter; Save solvent
+SV-6  solvent_grid: a solvent on another time resolution, record length or wavelength sweep is put on the
+      sample's grid (counts per time span kept, curves mixed by wavelength, IRF to IRF, background past its
+      end, 0 outside its sweep); no wavelength in common is refused
 SV-5  the Subtract solvent window: the numbers redraw the result, Fit all finds the shift and scale it was
       made with, Apply hands them to the main window, Close leaves it; FFT axis and result views
 """
@@ -196,16 +199,23 @@ if section("SV-2"):
         shutil.copy(p, folder)
     other_grid = write_phu(os.path.join(folder, "water_ex405nm.phu"),
                            np.ones((10, 64)), np.arange(10) * 5.0 + 400)
+    far_grid = write_phu(os.path.join(folder, "far_ex405nm.phu"),
+                         np.ones((10, 64)), np.arange(10) * 5.0 + 900)
     entries = sdb.scan()
     check("scan: every .phu in the folder", sorted(e.name for e in entries)
-          == ["DMSO_ex405nm", "toluene_ex375nm", "toluene_ex405nm", "water_ex405nm"])
+          == ["DMSO_ex405nm", "far_ex405nm", "toluene_ex375nm", "toluene_ex405nm", "water_ex405nm"])
     sample = read_phu(P_SAMPLE)
     hits = sdb.candidates(sample, P_SAMPLE, entries)
-    check("candidates: same grid and excitation; the solvent named in the sample's file first",
-          [e.name for e in hits] == ["toluene_ex405nm", "DMSO_ex405nm"], str(hits))
-    check("candidates of a sample without an excitation in its name: any on the grid",
+    check("candidates: same excitation; the solvent named in the sample's file first, then the same grid, "
+          "then one on another grid (resampled); none without a wavelength in common",
+          [e.name for e in hits] == ["toluene_ex405nm", "DMSO_ex405nm", "water_ex405nm"], str(hits))
+    check("... the one on another grid is labelled resampled",
+          [e.label for e in hits][-1] == "water_ex405nm  (DB, resampled)" and not hits[0].regrid,
+          str([e.label for e in hits]))
+    check("candidates of a sample without an excitation in its name: any it can use",
           sorted(e.name for e in sdb.candidates(sample, "blank.phu", entries))
-          == ["DMSO_ex405nm", "toluene_ex375nm", "toluene_ex405nm"])
+          == ["DMSO_ex405nm", "toluene_ex375nm", "toluene_ex405nm", "water_ex405nm"])
+    os.remove(far_grid)
     m = model_of(P_SOLV)
     m.wl_offset = -50.0
     m.rebuild()
@@ -287,6 +297,79 @@ if section("SV-3"):
 
 
 # =============================================================================================
+if section("SV-6"):
+    from tcspc_analysis import solvent_grid as sg
+    # a smooth solvent measured on two grids: the coarse one put on the fine one is the fine one
+    def measured(res, nbins, wls, t0=3000.0):
+        t = (np.arange(nbins) + 0.5) * res
+        line = np.exp(-4 * np.log(2) * ((wls - 420.0) / 12.0) ** 2)
+        pulse = np.exp(-4 * np.log(2) * ((t - t0) / 400.0) ** 2) + 0.002
+        return (1e4 * line[:, None] * pulse[None, :]) * res / 4.0          # counts grow with the bin width
+    def rec(res, nbins, wls, irf=True):
+        c = measured(res, nbins, wls)
+        if irf:
+            t = (np.arange(nbins) + 0.5) * res
+            c = np.vstack([5e3 * np.exp(-4 * np.log(2) * ((t - 3000.0) / 300.0) ** 2) * res / 4.0, c])
+            wls = np.concatenate(([405.0], wls))
+        return {"path": "x.phu", "ncurves": len(wls), "nbins": nbins, "res_ps": float(res),
+                "counts": c, "wls": np.asarray(wls, float), "acq_ms": 1000}
+    fine = rec(4.0, 4096, np.arange(380.0, 470.0, 2.0))
+    same, notes = sg.regrid_solvent(fine, fine)
+    check("the same grid: the record itself, nothing to say", same is fine and notes == [])
+    coarse = rec(16.0, 1024, np.arange(380.0, 470.0, 4.0))
+    out, notes = sg.regrid_solvent(coarse, fine)
+    want = fine["counts"]
+    rel = np.abs(out["counts"][1:] - want[1:]).max() / want[1:].max()
+    shared = np.abs(out["counts"][1::2] - want[1::2]).max() / want[1:].max()
+    check("16 ps / 4 nm steps on a 4 ps / 2 nm grid: at the wavelengths both have, the record measured "
+          "there (within 2 %); between them the straight line (within 10 % of the peak on a 12 nm line)",
+          out["counts"].shape == want.shape and shared < 0.02 and rel < 0.10, f"{shared:.4f} {rel:.4f}")
+    check("... the grid is the sample's, the notes say what changed",
+          out["nbins"] == 4096 and out["res_ps"] == 4.0 and np.allclose(out["wls"], fine["wls"])
+          and any("16 -> 4 ps" in n for n in notes) and any("curves 24 -> 46" in n for n in notes)
+          and not any(n.startswith("record") for n in notes), str(notes))
+    check("... counts over the record are kept (time resampling)",
+          np.isclose(out["counts"][0].sum(), coarse["counts"][0].sum(), rtol=1e-9))
+    check("... the IRF curve goes to the IRF curve",
+          abs(int(np.argmax(out["counts"][0])) * 4.0 - 3000.0) < 20.0)
+    # coarser sample bins, a shorter solvent record, a sweep that covers only part of the sample's
+    short = rec(4.0, 1024, np.arange(400.0, 440.0, 2.0))
+    wide = rec(8.0, 1024, np.arange(380.0, 470.0, 2.0))
+    out, notes = sg.regrid_solvent(short, wide)
+    t_end = 1024 * 4.0
+    k = int(t_end // 8.0)
+    rows = out["counts"][1:]
+    inside = (wide["wls"][1:] >= 400.0) & (wide["wls"][1:] <= 438.0)
+    check("8 ps sample bins from 4 ps solvent bins: two bins summed",
+          np.allclose(out["counts"][21, :k], short["counts"][11].reshape(-1, 2).sum(axis=1)[:k])
+          and wide["wls"][21] == short["wls"][11] == 420.0)
+    check("past the solvent's record: its background rate", np.allclose(rows[inside, k + 1:], rows[inside, k + 1:k + 2]))
+    check("outside the solvent's sweep: 0, and said",
+          not rows[~inside].any() and any("left at 0" in n for n in notes)
+          and any("filled with its background" in n for n in notes), str(notes))
+    far = rec(4.0, 4096, np.arange(700.0, 720.0, 2.0))
+    try:
+        sg.regrid_solvent(far, fine)
+        check("no wavelength in common: refused", False)
+    except ValueError as exc:
+        check("no wavelength in common: refused", "no wavelength in common" in str(exc), str(exc))
+    # through the model: the resampled solvent subtracts like one measured on the grid
+    root_dir = os.path.join(TMP, "sv6")
+    os.makedirs(root_dir, exist_ok=True)
+    m = TRESModel(read_phu(P_SAMPLE))
+    solv = read_phu(P_SOLV)
+    c2 = solv["counts"].astype(float)
+    half = {"path": P_SOLV, "ncurves": solv["ncurves"], "nbins": NBINS // 2, "res_ps": 2 * RES,
+            "counts": c2.reshape(solv["ncurves"], NBINS // 2, 2).sum(axis=2), "wls": solv["wls"],
+            "acq_ms": None}
+    on, notes = sg.regrid_solvent(half, m.phu)
+    m.set_solvent(on, "file"); m.solvent_sub = True; m.rebuild()
+    a = m.E_raw.copy()
+    m.set_solvent(solv, "file"); m.solvent_sub = True; m.rebuild()
+    peak = np.nanmax(np.abs(m.S_raw))
+    check("TRESModel: a solvent in 8 ps bins, resampled, subtracts like the 4 ps one (within 5 % of its peak)",
+          np.nanmax(np.abs(a - m.E_raw)) < 0.05 * peak, f"{np.nanmax(np.abs(a - m.E_raw)) / peak:.3f}")
+
 if section("SV-4") or section("SV-5"):
     import tkinter as tk
     from tkinter import ttk
@@ -375,10 +458,21 @@ if section("SV-4"):
           and not app.var_solv.get() and str(chk.cget("state")) == "normal"
           and app.var_solv_pick.get() == "toluene_ex375nm  (file)" and not boxes, str(boxes))
     check("... listed with the database records", list(app.cb_solv.cget("values"))[-1] == "toluene_ex375nm  (file)")
-    next_open["path"] = write_phu(os.path.join(TMP, "small.phu"), np.ones((5, 64)), np.arange(5.0) + 400)
+    next_open["path"] = write_phu(os.path.join(TMP, "far.phu"), np.ones((5, 64)), np.arange(5.0) + 900)
     app.load_solvent_file(); pump(0.1)
-    check("a record on another grid is refused, the one in use kept",
+    check("a record with no wavelength in common is refused, the one in use kept",
           boxes and boxes[-1][0] == "showerror" and m.solvent["path"] == P_X)
+    boxes.clear()
+    small = write_phu(os.path.join(TMP, "small.phu"), np.ones((5, 64)) * 2.0, np.arange(5.0) + 400)
+    next_open["path"] = small
+    app.load_solvent_file(); pump(0.1)
+    check("a record on another grid is resampled to the sample's, with a note saying what was converted",
+          m.solvent["path"] == small and m.solvent["counts"].shape == read_phu(P_SAMPLE)["counts"].shape
+          and m.solvent.get("regridded") and boxes and boxes[-1][0] == "showinfo"
+          and "resampled" in app.var_solvinfo.get(), str(boxes[-1:]) + app.var_solvinfo.get())
+    boxes.clear()
+    next_open["path"] = P_X
+    app.load_solvent_file(); pump(0.1)
     # Save solvent: the file on show into the database
     next_name["name"] = "dye_as_solvent_ex405nm"
     boxes.clear()
@@ -394,7 +488,7 @@ if section("SV-4"):
     app.save_solvent(); pump(0.1)
     check("Save solvent cancelled: nothing written", len(os.listdir(folder)) == n)
     # a sample on another grid: nothing fits
-    other = write_phu(os.path.join(TMP, "other_ex405nm.phu"), np.ones((5, 512)) * 3, np.arange(5.0) * 5 + 400)
+    other = write_phu(os.path.join(TMP, "other_ex405nm.phu"), np.ones((5, 512)) * 3, np.arange(5.0) * 5 + 900)
     app.load(other); pump(0.3)
     check("a sample that no record fits: checkbox disabled, says so",
           app.model.solvent is None and str(chk.cget("state")) == "disabled"

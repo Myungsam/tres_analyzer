@@ -287,7 +287,10 @@ class SolventDialog(_AnalysisDialog):
         where = {"db": "data_base\\solvent", "memory": "kept in memory (Save solvent)",
                  "file": "loaded from a file"}.get(m.solvent_origin, "")
         on = "on" if m.solvent_sub else "off"
-        self.var_src.set(f'{m.solvent["path"]}\n{where}; subtraction in the main window: {on}')
+        text = f'{m.solvent["path"]}\n{where}; subtraction in the main window: {on}'
+        if m.solvent.get("regridded"):
+            text += "\nresampled to the sample's grid: " + "; ".join(m.solvent["regridded"])
+        self.var_src.set(text)
 
     def _pick(self):
         self.app.var_solv_pick.set(self.var_pick.get())

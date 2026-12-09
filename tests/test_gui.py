@@ -260,15 +260,24 @@ load("")
 check("cancelled file dialog changes nothing", state() == before and not boxes)
 
 boxes.clear()
-load(SAMPLE_B)
-check("grid mismatch: showerror names the difference, state unchanged",
-      len(boxes) == 1 and boxes[0][0] == "showerror" and "curves" in boxes[0][2]
-      and boxes[0][3].get("parent") is app.win and state() == before, boxes[0][2] if boxes else "")
-
-boxes.clear()
 load("BAD")
 check("unreadable file: showerror, state unchanged",
       len(boxes) == 1 and boxes[0][0] == "showerror" and state() == before)
+
+# ---- another grid: resampled to the sample's (solvent_grid), said once -----------
+boxes.clear()
+load(SAMPLE_B)
+info = [b for b in boxes if b[0] == "showinfo"]
+check("grid mismatch: resampled to the sample's grid, an info box names what changed, subtraction off",
+      info and "curves" in info[0][2] and info[0][3].get("parent") is app.win
+      and app.model.solvent is not None and app.model.solvent.get("regridded")
+      and app.model.solvent["counts"].shape == app.model.phu["counts"].shape
+      and not app.model.solvent_sub and "(resampled)" in app.var_solvinfo.get(),
+      (info[0][2] if info else str(boxes)) + " | " + app.var_solvinfo.get())
+app.model.set_solvent(None)
+app._rebuild_for_solvent()
+pump(0.05)
+check("... and dropped again for the checks below", state() == before, str(state()))
 
 # ---- accept -------------------------------------------------------------------
 boxes.clear()

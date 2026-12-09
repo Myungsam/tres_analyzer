@@ -28,7 +28,7 @@ if "TCSPC_DATA_BASE" not in os.environ:
 PACKAGE = "tcspc_analysis"
 NEWEST = os.environ.get("TCSPC_VERSION", "1.5")
 MODULES = ["version", "paths", "phu", "util", "fitting", "scatter", "scatter_fft", "scatter_lfft",
-           "solvent_fft", "solvent_db", "model", "theme", "ui", "pins", "map_style",
+           "solvent_fft", "solvent_db", "solvent_grid", "model", "theme", "ui", "pins", "map_style",
            "opju_builder", "opju_export", "flim",
            "dialogs.common", "dialogs.crop_view", "dialogs.crop_slice", "dialogs.crop_solvent",
            "dialogs.crop", "dialogs.mask", "dialogs.kinetics",

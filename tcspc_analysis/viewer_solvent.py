@@ -28,6 +28,7 @@ from .solvent_db import SESSION, candidates, ensure_fft, save_solvent, solvent_d
 from .model import solvent_mismatch
 from .phu import read_phu
 from .solvent_fft import solvent_model
+from .solvent_grid import regrid_solvent
 from .theme import PIN
 from .ui import button, group
 from .util import short_name
@@ -75,7 +76,8 @@ class _SolventPanel:
         self._solv_choices = []
         if m is not None:
             try:
-                self._solv_choices = candidates(m.phu, self._solvent_path or "")
+                self._solv_choices = candidates(m.phu, self._solvent_path or "",
+                                                first_is_irf=m.first_is_irf)
             except OSError:
                 self._solv_choices = []
         self._sync_solvent_ui()
@@ -145,6 +147,8 @@ class _SolventPanel:
         if m.solvent_moved:
             info += f'  {m.solvent_dwl_nm:+g} nm  {m.solvent_dt_ps:+g} ps'
         info += f'  {short_name(m.solvent["path"])}'
+        if m.solvent.get("regridded"):
+            info += "  (resampled)"
         if m.solvent_active:
             info += f"  ({m.neg_frac:.0%} of bins below 0)"
         self.var_solvinfo.set(info)
@@ -174,12 +178,22 @@ class _SolventPanel:
         except Exception as exc:        # noqa: BLE001 - shown
             messagebox.showerror("Could not read the solvent record", str(exc), parent=self.win)
             return None
-        errors, _ = solvent_mismatch(self.model.phu, phu)
-        if errors:
+        on_grid, _ = self._on_sample_grid(phu)
+        return on_grid
+
+    def _on_sample_grid(self, phu):
+        """``phu`` on the grid of the file on show (solvent_grid: another time
+        resolution, bin count or wavelength sweep is resampled). -> (record,
+        notes on what was converted); (None, None) with a message when it
+        cannot be done."""
+        m = self.model
+        try:
+            return regrid_solvent(phu, m.phu, first_is_irf=m.first_is_irf)
+        except ValueError as exc:
             messagebox.showerror("Solvent does not match the sample",
-                                 "\n".join(f"- {e}" for e in errors), parent=self.win)
-            return None
-        return phu
+                                 f"The solvent cannot be put on the sample's grid:\n\n- {exc}",
+                                 parent=self.win)
+            return None, None
 
     def _take_first_choice(self):
         """No solvent yet: take the first record offered. -> taken?"""
@@ -198,7 +212,8 @@ class _SolventPanel:
         """A data_base record without its .npz (put in by hand): write it now,
         made with the settings of the file on show."""
         try:
-            if entry.origin == "db" and entry.phu_path and not os.path.exists(entry.fft_path):
+            if (entry.origin == "db" and entry.phu_path and not entry.regrid
+                    and not os.path.exists(entry.fft_path)):
                 ensure_fft(entry, solvent_model(self.model, entry.load()))
         except Exception:               # noqa: BLE001 - the .npz is a record, not needed here
             pass
@@ -246,14 +261,19 @@ class _SolventPanel:
         except Exception as exc:        # noqa: BLE001 - shown
             messagebox.showerror("Could not read file", str(exc), parent=self.win)
             return
-        errors, notes = solvent_mismatch(self.model.phu, phu)
-        if errors:
-            messagebox.showerror(
-                "Solvent does not match the sample",
-                "The solvent is subtracted bin for bin, so it has to be measured "
-                "on the same grid as the sample.\n\n"
-                + "\n".join(f"- {e}" for e in errors), parent=self.win)
+        _, notes = solvent_mismatch(self.model.phu, phu)
+        phu, changed = self._on_sample_grid(phu)
+        if phu is None:
             return
+        if changed:
+            messagebox.showinfo(
+                "Solvent resampled to the sample's grid",
+                "The solvent was measured on another grid, so it was converted "
+                "to the sample's before the bin by bin subtraction:\n\n"
+                + "\n".join(f"- {n}" for n in changed)
+                + "\n\nCounts per time span are kept; a curve between two solvent "
+                  "curves is their straight-line mixture.", parent=self.win)
+        notes = [n for n in notes if n.startswith("acquisition")]
         if notes:
             messagebox.showwarning(
                 "Solvent measured differently",

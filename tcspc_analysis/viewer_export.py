@@ -126,6 +126,8 @@ class _Export:
         if m.solvent_active:
             moved = (f" moved {m.solvent_dwl_nm:+g} nm {m.solvent_dt_ps:+g} ps"
                      if m.solvent_moved else "")
+            if m.solvent.get("regridded"):
+                moved += " resampled to the sample grid"
             bits.append(f"solvent subtracted x{m.solvent_scale:g}{moved} "
                         f'({os.path.basename(m.solvent["path"])})')
         if m.scatter_active:
