@@ -21,15 +21,15 @@ is weighted by 1 / its counts.
 On the instruments measured so far (IRF FWHM 240 - 360 ps) the usable band
 is only about 1 - 5 GHz, and a(lambda) found this way removes less scatter
 than fit_scatter's global fit (the doc's validation, 2026-12-08): it is
-meant for finding and labelling the bands, not for taking them out.
+for looking - the FFT view in the main window draws it and labels the bands
+in it - not for finding or taking out the scatter.
 
 Nothing here touches Tk. Times in ps of record time, frequencies in GHz.
 """
 import numpy as np
 
 from .fitting import FitInputError
-from .scatter import (MAX_BAND_FWHM_NM, WIDTH_TOL, ScatterStopped, band_time,
-                      spectrum_bands)
+from .scatter import WIDTH_TOL, ScatterStopped, band_time
 
 PS_TO_GHZ = 1000.0
 
@@ -178,15 +178,3 @@ def scatter_index(D, t_edges, irf_peak_ps, irf_fwhm_ps, profile=None, *,
             "f_hi_ghz": float(fb.max() * PS_TO_GHZ), "n_freq": nf,
             "freqs_ghz": f * PS_TO_GHZ, "residual": resid}
 
-
-def detect_bands_fft(D, wls, t_edges, irf_peak_ps, irf_fwhm_ps, profile=None, n_max=3,
-                     excitation_nm=None, max_fwhm_nm=MAX_BAND_FWHM_NM, min_rel=0.002,
-                     min_sigma=5.0, **kw):
-    """Starting bands from the scatter index (scatter_index's amp) instead of
-    the prompt spectrum: its peaks at least ``min_sigma`` times their own
-    counting noise high. -> (bands, the scatter_index result)"""
-    idx = scatter_index(D, t_edges, irf_peak_ps, irf_fwhm_ps, profile, **kw)
-    bands = spectrum_bands(idx["amp"], wls, idx["t_ps"], idx["width_ps"], n_max=n_max,
-                           excitation_nm=excitation_nm, max_fwhm_nm=max_fwhm_nm,
-                           min_rel=min_rel, err=min_sigma * idx["amp_err"])
-    return bands, idx

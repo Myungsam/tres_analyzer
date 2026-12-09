@@ -26,7 +26,12 @@ or above K_CUT, 0.05 / nm - the scatter lines; a broad emission has no such
 k), wavelength across and delay up as on the TRES map; the section is the
 spectrum at one delay with its sharp part, and an inset its transform |F(k)|
 with the cut-off marked. The delay follows the mouse on that map; a click
-holds it.
+holds it. With "Scatter index" on as well, the bands found by the index are
+labelled on that map, and an inset draws each band's time shape measured
+along the wavelength axis (scatter_lfft.band_time_shapes) against the IRF.
+
+All of it is for looking: the Scatter window finds and takes out the
+scatter with its global fit and no FFT.
 """
 import numpy as np
 import tkinter as tk
@@ -37,9 +42,9 @@ from tkinter import ttk
 
 from .fft import frequency_index, raw_amplitude
 from .fitting import FitInputError
-from .scatter import irf_profile_of, raman_shift_cm1, spectrum_bands
+from .scatter import band_time, irf_profile_of, raman_shift_cm1, spectrum_bands
 from .scatter_fft import scatter_index
-from .scatter_lfft import K_CUT, lambda_fft, split_sharp
+from .scatter_lfft import K_CUT, band_time_shapes, lambda_fft, split_sharp
 from .theme import BG, INK, INK_DIM, INK_FAINT, LINE, PIN, READOUT_BG, READOUT_FG
 
 
@@ -54,6 +59,7 @@ class _FFTPanel:
     _fft = None              # (freqs_ghz, A) of the model last drawn (time axis)
     _lfft = None             # dict (k, F, sharp) of the model last drawn (wavelength axis)
     _ax_kin = None           # the inset with |F(k)| (wavelength axis)
+    _ax_shape = None         # the inset with the bands' time shapes (wavelength axis)
     _fft_index = None        # (key, result) of the scatter index last worked out
     _fft_ref = None          # nm the Raman shift counts from, while the index or cm-1 axis is on
 
@@ -152,7 +158,15 @@ class _FFTPanel:
                                        excitation_nm=exc, err=5.0 * idx["amp_err"])
                 ray = [b for b in bands if b["kind"] == "rayleigh"]
                 ref = ray[0]["center_nm"] if ray else exc
-                out = {"index": idx, "bands": bands, "ref": ref}
+                out = {"index": idx, "bands": bands, "ref": ref, "shapes": None}
+                if bands:
+                    try:     # each band's time shape seen along the wavelength axis
+                        out["shapes"] = band_time_shapes(
+                            m.E_counts[:, i0:i1], m.wls, edges[i0:i1 + 1], bands, m.irf_fwhm_ps,
+                            irf_profile_of(m))
+                        out["edges"] = edges[i0:i1 + 1]
+                    except FitInputError as exc_:
+                        out["shapes_note"] = str(exc_)
             except FitInputError as exc_:
                 out = {"error": str(exc_)}
         self._fft_index = (key, out)
@@ -234,9 +248,10 @@ class _FFTPanel:
     def _draw_fft(self):
         """Called by redraw() after the axes were laid out: draw the FFT view
         or hide it."""
-        if self._ax_kin is not None:
-            self._ax_kin.remove()
-            self._ax_kin = None
+        for name in ("_ax_kin", "_ax_shape"):
+            if getattr(self, name) is not None:
+                getattr(self, name).remove()
+                setattr(self, name, None)
         if not self.fft_shown():
             for ax in self.fft_axes():
                 ax.set_visible(False)
@@ -401,6 +416,8 @@ class _FFTPanel:
         ax.set_xlabel("k (1/nm)", fontsize=7, color=INK_FAINT, labelpad=1)
         ax.set_title("|FFT| along λ", fontsize=7, color=INK_DIM, pad=2)
         (self.ln_kin,) = ax.plot([], [], lw=1.0, color=INK, animated=True)
+        if self.var_fft_idx.get():
+            self._draw_lfft_bands()
         self._draw_fft_cm_axis()
 
         self.hl_fft = self.ax_fft.axhline(np.nan, color="k", lw=0.9, ls="--", alpha=0.6, animated=True)
@@ -420,6 +437,57 @@ class _FFTPanel:
             tot = np.nansum(np.abs(sharp), axis=0)
             self.fft_cursor = (None, int(np.argmax(tot)) if tot.size else 0)
             self.fft_pinned = False
+
+    def _draw_lfft_bands(self):
+        """With Scatter index on: the bands the index finds, labelled on the
+        sharp map, and in an inset each band's time shape seen along the
+        wavelength axis (scatter_lfft.band_time_shapes) against the IRF's."""
+        got = self.fft_scatter_index()
+        ax = self.ax_fft
+        if "error" in got:
+            ax.text(0.015, 0.02, "Scatter index: " + got["error"], transform=ax.transAxes,
+                    ha="left", va="bottom", fontsize=8, color=INK_DIM)
+            return
+        ref, t_top = got["ref"], ax.get_ylim()[1]
+        for b in got["bands"]:
+            c = b["center_nm"]
+            text = self.KIND_LABEL.get(b["kind"], b["kind"])
+            if ref and b["kind"] != "rayleigh":
+                text += f"\n{float(raman_shift_cm1(ref, c)):.0f} cm-1"
+            ax.text(c, t_top, text, ha="center", va="top", fontsize=7.5, color="w", clip_on=True,
+                    bbox=dict(boxstyle="round,pad=0.2", fc=READOUT_BG, ec="none", alpha=0.6))
+        sh = got.get("shapes")
+        if sh is None:
+            return
+        m = self.model
+        edges = got["edges"]
+        tc = (0.5 * (edges[:-1] + edges[1:]) - m.irf_peak_ps) / 1000.0      # ns from the IRF peak
+        ins = self._ax_shape = ax.inset_axes([0.02, 0.50, 0.34, 0.36])
+        ins.set_facecolor(BG)
+        for sp in ins.spines.values():
+            sp.set_color(LINE)
+        ins.tick_params(colors=INK_FAINT, labelsize=6.5, length=2)
+        irf = band_time(edges, m.irf_peak_ps, m.irf_fwhm_ps, irf_profile_of(m))
+        ins.plot(tc, irf / (irf.max() or 1.0), color=INK_FAINT, lw=1.0, ls="--", label="IRF")
+        colours = {"rayleigh": PIN, "raman": "tab:green", "instrument": "tab:purple"}
+        shown = 0
+        for b, s in zip(got["bands"], sh["bands"]):
+            if s["w"] is None or s["snr"] < 10:
+                continue
+            ins.plot(tc, s["w"] / (s["w"].max() or 1.0), lw=1.1, color=colours.get(b["kind"], INK),
+                     label=f"{self.KIND_LABEL.get(b['kind'], b['kind'])} {b['center_nm']:.0f} nm"
+                           f"  r {s['corr']:.3f}")
+            shown += 1
+        ins.set_xlim(-1.0, 3.0)
+        ins.set_ylim(-0.05, 1.1)
+        ins.set_xlabel("ns from the IRF peak", fontsize=6.5, color=INK_FAINT, labelpad=1)
+        ins.set_title("time shape along λ (k ≥ %g / nm)" % K_CUT, fontsize=7, color=INK_DIM, pad=2)
+        if not shown:
+            ins.text(0.5, 0.5, "every band too weak above k_c", transform=ins.transAxes,
+                     ha="center", va="center", fontsize=7, color=INK_FAINT)
+        leg = ins.legend(fontsize=6, loc="upper right", facecolor=BG, edgecolor=LINE)
+        for t in leg.get_texts():
+            t.set_color(INK_DIM)
 
     def _update_lfft_cursor(self):
         m = self.model

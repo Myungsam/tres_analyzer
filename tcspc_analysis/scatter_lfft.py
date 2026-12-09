@@ -13,31 +13,23 @@ lines' edges, and noise. So, delay by delay and without any model of time:
 * ``band_time_shapes`` fits the bands' line shapes (band_line) to the sharp
   part of each spectrum: each band's counts delay by delay, its time shape.
   Scattered light has to follow the pulse; that shape is compared with the
-  one the global fit assumes (the IRF's), and a band that lasts longer than
-  the pulse is no scatter;
-* ``refit_with_shapes`` takes the scatter out with those measured time
-  shapes in place of the IRF's - only for bands strong enough to have one
-  (signal-to-noise MIN_SNR) - the amplitudes then solved with the sample's
-  emission as fit_scatter does.
+  IRF's, and a band that lasts longer than the pulse is no scatter.
 
-What it found on the measured solvents and a sample (2026-12-09): the
-Rayleigh line's time shape matches the IRF's (correlation 0.998 - 0.999 at
-375 and 405 nm); taken out with that shape it comes out as well as with the
-global fit (within 1 %p); at 485 nm the shape is distorted (correlation
-0.91 - 0.95) and removal drops 11 - 15 %p. The weak Raman and instrument
-lines hold too little above k_c to give a time shape. The global fit stays
-the default; this is the check, and the alternative where the scatter does
-not follow the IRF.
+It is for looking (the FFT view in the main window), not for taking the
+scatter out: on the measured solvents and a sample (2026-12-09) the
+Rayleigh line's time shape matched the IRF's (correlation 0.998 - 0.999 at
+375 and 405 nm), but removal with the measured shapes was no better than
+the global fit (-2.5 to +0.6 %p), worse at 485 nm, and the weak Raman and
+instrument lines hold too little above k_c to give a time shape.
 
 Nothing here touches Tk. Times in ps of record time, k in 1/nm.
 """
 import numpy as np
 
 from .fitting import FitInputError
-from .scatter import band_line, band_profile, fit_scatter
+from .scatter import band_line, band_time
 
 K_CUT = 0.05          # 1/nm: an emission band is broader than ~1 / K_CUT
-MIN_SNR = 100.0       # a band's time shape is used from this signal-to-noise on
 GATE_BEFORE = 3.0     # the time shape is looked for from t_ps - 3 IRF FWHM ...
 GATE_AFTER = 4.0      # ... to t_ps + 4 IRF FWHM, or as far as the IRF reaches 1 % of its peak
 
@@ -149,7 +141,7 @@ def band_time_shapes(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, *,
              a band's amp is), err (n_t) their standard error
     snr      counts over the gate / their error. The gate: t_ps - 3 IRF
              FWHM to t_ps + 4 IRF FWHM, or on to where the band's fitted
-             profile (band_profile, the IRF's shape) falls below 1 % of its
+             profile (band_time, the IRF's shape) falls below 1 % of its
              peak, if that is later
     w        (n_t) its time shape: counts smoothed over ~0.06 IRF FWHM,
              cut to the gate, kept >= 0, summing to 1
@@ -187,7 +179,7 @@ def band_time_shapes(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, *,
     sigma = 0.06 * irf_fwhm_ps / dt
     out = []
     for j, b in enumerate(bands):
-        g = band_profile(t_edges, b, profile)
+        g = band_time(t_edges, b["t_ps"], b["width_ps"], profile)
         end = b["t_ps"] + GATE_AFTER * irf_fwhm_ps
         if g.max() > 0:
             end = max(end, float(tc[np.nonzero(g >= 0.01 * g.max())[0][-1]]))
@@ -212,35 +204,3 @@ def band_time_shapes(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, *,
         out.append(info)
     return {"k_lo": float(k_lo), "k_hi": float(k_hi), "n_k": int(sel.sum()), "bands": out}
 
-
-def refit_with_shapes(D, wls, t_edges, res, shapes, profile=None, min_snr=MIN_SNR, stop=None):
-    """fit_scatter's result ``res`` done again with the measured time shapes
-    of ``shapes`` (band_time_shapes) for every band whose snr reaches
-    ``min_snr``; the other bands keep the fitted (IRF) profile. Centres,
-    widths, times and lifetimes stay as ``res`` found them; the amplitudes
-    and the emission's spectra are solved again. A band with a measured
-    shape carries it as time_dt / time_w (band_profile), so that it can be
-    rebuilt on another binning. -> fit_scatter's dict, plus "lfft_used"
-    (one bool per band)."""
-    t_edges = np.asarray(t_edges, float)
-    bands, used = [], []
-    for b, s in zip(res["bands"], shapes["bands"]):
-        b = {key: v for key, v in b.items() if not key.startswith("measured_")}
-        ok = s["w"] is not None and s["snr"] >= min_snr
-        if ok:
-            b["time_dt"] = (t_edges - b["t_ps"]).tolist()
-            b["time_w"] = s["w"].tolist()
-        used.append(ok)
-        bands.append(b)
-    if not any(used):
-        raise FitInputError(f"No band is strong enough (signal-to-noise {min_snr:g}) above "
-                            f"k = {shapes['k_lo']:g} / nm to give a time shape.")
-    out = fit_scatter(D, wls, t_edges, res["irf_peak_ps"], res["irf_fwhm_ps"], bands,
-                      taus=res["taus"], taus_fixed=[True] * len(res["taus"]),
-                      has_inf=res["has_inf"], fix_center=True, fix_fwhm=True, fix_t=True,
-                      fix_width=True, max_fwhm_nm=res["max_fwhm_nm"], width_tol=res["width_tol"],
-                      excitation_nm=res["excitation_nm"], profile=profile,
-                      weighting=None if res.get("weighting") in (None, "none") else res["weighting"],
-                      stop=stop)
-    out["lfft_used"] = used
-    return out
