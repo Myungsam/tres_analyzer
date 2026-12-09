@@ -483,6 +483,34 @@ if root is not None:
         app.var_style.set("Heatmap"); app.var_log.set(True); app.var_cmap.set("turbo"); app._on_style(); pump(0.1)
         check("back to the heatmap", isinstance(app.im, AxesImage))
 
+    if section("PIN-5"):
+        # an Origin left running after Exit() is ended - only the build's own
+        import types
+        real_os, real_run = opju_builder.os, opju_builder.subprocess.run
+        alive = {111: "ORIGIN~1.EXE", 222: "Origin95_64.exe"}
+        killed = []
+
+        def fake_run(cmd, **kw):
+            if cmd[0] == "tasklist":
+                out = "".join(f'"{n}","{p}","Console","1","100 K"\n' for p, n in alive.items())
+                out += '"Origin.exe","333","Console","1","1 K"\n'          # the EA launcher
+                return types.SimpleNamespace(stdout=out)
+            killed.append(int(cmd[-1])); alive.pop(int(cmd[-1]), None)
+            return types.SimpleNamespace(stdout="")
+        try:
+            opju_builder.os = types.SimpleNamespace(**{k: getattr(real_os, k) for k in dir(real_os)
+                                                       if not k.startswith("__")})
+            opju_builder.os.name = "nt"
+            opju_builder.subprocess.run = fake_run
+            check("origin_pids: OriginLab only", opju_builder.origin_pids() == {111: "ORIGIN~1.EXE", 222: "Origin95_64.exe"})
+            o = opju_builder.Origin.__new__(opju_builder.Origin)
+            o.app, o._pids = FakeOrigin(), {111}
+            o.exit()
+            check("exit: the build's own Origin left running is ended, the other kept",
+                  killed == [111] and 222 in alive and o.app is None, killed)
+        finally:
+            opju_builder.os, opju_builder.subprocess.run = real_os, real_run
+
     if section("PIN-6"):
         app.open_opju_window(); pump(0.2)
         w = app._opju_win

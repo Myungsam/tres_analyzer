@@ -100,6 +100,25 @@ def running_origin():
     return sorted({n for n in names if ORIGINLAB_EXE.match(n)})
 
 
+def origin_pids():
+    """{pid: image name} of the OriginLab processes running now ({} off Windows
+    or when they cannot be listed)."""
+    if os.name != "nt":
+        return {}
+    try:
+        out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True,
+                             text=True, errors="replace", check=True,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return {}
+    pids = {}
+    for ln in out.splitlines():
+        f = [x.strip('"') for x in ln.split('","')]
+        if len(f) > 1 and ORIGINLAB_EXE.match(f[0]) and f[1].isdigit():
+            pids[int(f[1])] = f[0]
+    return pids
+
+
 def load_comtypes():
     """comtypes with numpy arrays passed as SAFEARRAYs, or a RuntimeError
     saying how to get it."""
@@ -121,8 +140,11 @@ class Origin:
 
     def __init__(self):
         comtypes = load_comtypes()
+        before = set(origin_pids())
         try:
             self.app = comtypes.client.CreateObject("Origin.Application")
+            # the Origin this build started - ended in exit() if Exit() leaves it
+            self._pids = set(origin_pids()) - before
         except OSError as exc:
             raise RuntimeError(
                 "Origin could not be started. The .opju export needs OriginLab Origin "
@@ -147,6 +169,28 @@ class Origin:
             self.app.Exit()
         except Exception:
             pass
+        self.app = None             # let COM release it, so the process can end
+        self._end_own_process()
+
+    def _end_own_process(self, wait_s=8.0):
+        """Exit() can leave the hidden Origin (ORIGIN~1.EXE -Embedding) running,
+        and a running Origin blocks the next export: wait for it, then end it.
+        Only the process this build started is touched."""
+        pids = set(getattr(self, "_pids", ()))
+        if not pids or os.name != "nt":
+            return
+        import gc
+        import time
+        gc.collect()
+        end = time.time() + wait_s
+        while time.time() < end and pids & set(origin_pids()):
+            time.sleep(0.25)
+        for pid in pids & set(origin_pids()):
+            try:
+                subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except OSError:
+                pass
 
     def new_book(self, sheets):
         self.app.NewProject()
