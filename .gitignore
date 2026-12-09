@@ -8,6 +8,8 @@ Data/
 *.ptu
 *.opju
 *.csv
+# the solvent scatter database built from those records (Scatter window)
+solvent_scatter_db.json
 
 # frozen build output (SETUP.md has the rebuild command)
 release/
@@ -25,6 +27,10 @@ shot.py
 FLIM_Post_Process/
 TA_Analyzer_rev5/
 TRES_data_processing/
+_other_programs/
+
+# old builds, assistant work files and duplicates set aside by the folder cleanup
+_archive/
 
 # assistant working files
 .omc/

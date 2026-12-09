@@ -4,6 +4,7 @@ import warnings
 import numpy as np
 
 from .util import fwhm_of
+from .scatter import irf_profile_of, scatter_map
 
 # The subtract-background window a new file opens with, nominally: the first
 # 10 ns of the record, in ps of record time (display time + t0). It ends three
@@ -85,7 +86,8 @@ class TRESModel:
     # this, so a preview model built from the live one cannot miss any.
     SETTINGS = ("rebin", "t_max_ps", "first_is_irf", "t0_align", "bg_sub",
                 "bg_lo_ps", "bg_hi_ps", "wl_offset", "t_min_ps", "crop_wl",
-                "masks", "solvent", "solvent_scale", "solvent_sub")
+                "masks", "solvent", "solvent_scale", "solvent_sub",
+                "scatter", "scatter_sub")
 
     def __init__(self, phu, build=True):
         # build=False: the caller sets its settings first and calls rebuild()
@@ -117,6 +119,16 @@ class TRESModel:
         self.solvent = None
         self.solvent_scale = 1.0
         self.solvent_sub = False
+        # -- scatter removal (fitted in the Scatter window) ------------------
+        # scatter is the fitted Rayleigh / Raman bands (scatter.fit_scatter)
+        # with their centres in the file's nm (wl_offset not added) and their
+        # times in ps of record time, so the band map can be rebuilt on any
+        # binning, crop or offset. While scatter_sub is on it is taken out of
+        # every bin before the background (subtract_background).
+        self.scatter = None
+        self.scatter_shape = "irf"      # the bands' time profile: "irf" or "gaussian"
+        self.scatter_sub = False
+        self.S_scatter = None
         # counts the times E was rebuilt: a fit window compares it with the
         # number it started a fit at to tell that its result is of older data
         self.rev = 0
@@ -153,11 +165,41 @@ class TRESModel:
     def solvent_active(self):
         return self.solvent is not None and self.solvent_sub
 
+    @property
+    def scatter_active(self):
+        return bool(self.scatter) and self.scatter_sub
+
+    def t_edges_record(self):
+        """Edges of the display bins in ps of record time (t0 not taken off)."""
+        return self.t_off_ps + np.arange(self.n_t + 1) * self.dt_ps
+
+    def scatter_bands_shown(self):
+        """The stored bands with their centres in the nm on show (offset added)."""
+        return [dict(b, center_nm=b["center_nm"] + self.wl_offset) for b in self.scatter or []]
+
+    def set_scatter(self, bands_shown, shape="irf"):
+        """Keep fitted bands (centres in the nm on show) for removal; None clears."""
+        if not bands_shown:
+            self.scatter, self.scatter_sub = None, False
+            return
+        self.scatter = [dict(b, center_nm=b["center_nm"] - self.wl_offset) for b in bands_shown]
+        self.scatter_shape = shape
+
+    def scatter_model(self):
+        """The scatter of the stored bands on the map's grid (n_w x n_t), or None."""
+        if not self.scatter:
+            return None
+        profile = irf_profile_of(self) if self.scatter_shape == "irf" else None
+        S = scatter_map(self.scatter, self.wls - self.wl_offset, self.t_edges_record(), profile)
+        S[self.mask_rows, :] = np.nan
+        return S
+
     def copy_settings_from(self, other):
         """Take every setting of ``other`` (same file); rebuild() is the caller's."""
         for name in self.SETTINGS:
             setattr(self, name, getattr(other, name))
         self.masks = list(other.masks)
+        self.scatter_shape = other.scatter_shape
 
     # -- geometry ---------------------------------------------------------
     @property
@@ -301,12 +343,17 @@ class TRESModel:
         self.subtract_background()
 
     def subtract_background(self):
-        """Take the mean spectrum over the background window out of every bin."""
+        """Take the mean spectrum over the background window out of every bin
+        (and, while it is on, the fitted solvent scatter first)."""
         self.rev += 1
+        base = self.E_raw
+        self.S_scatter = self.scatter_model() if self.scatter_active else None
+        if self.S_scatter is not None:
+            base = self.E_raw - self.S_scatter
         if not self.bg_sub:
             self.bg_spec = None
             self.bg_window_ps = None
-            self.E = self.E_raw
+            self.E = base
         else:
             i0, i1 = self.bg_slice()
             # nanmean: a masked (all-NaN) row averages to NaN and stays a gap.
@@ -314,10 +361,10 @@ class TRESModel:
             # expected, so silence it rather than spam the console.
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", RuntimeWarning)
-                self.bg_spec = np.nanmean(self.E_raw[:, i0:i1], axis=1)
+                self.bg_spec = np.nanmean(base[:, i0:i1], axis=1)
             self.bg_window_ps = (self.t_off_ps + i0 * self.dt_ps - self.t0,
                                  self.t_off_ps + i1 * self.dt_ps - self.t0)
-            self.E = self.E_raw - self.bg_spec[:, None]
+            self.E = base - self.bg_spec[:, None]
 
         # Solvent subtraction leaves noise scattered around zero, and it is
         # left there. (Up to 1.5 the negatives were cut to 0, which lifts

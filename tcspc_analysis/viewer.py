@@ -22,6 +22,7 @@ from .dialogs.crop import CropDialog
 from .dialogs.mask import MaskDialog
 from .dialogs.kinetics import KineticsDialog
 from .dialogs.global_analysis import GlobalAnalysisDialog
+from .dialogs.scatter import ScatterDialog
 
 CMAPS = ["turbo", "viridis", "inferno", "magma", "plasma", "cividis", "gray"]
 BIN_FACTORS = (1, 2, 4, 8, 16, 32, 64)      # time bins of the file summed into one
@@ -74,9 +75,11 @@ class TRESViewer(_MapFigure, _Export):
 
         # -- preprocessing: crop + wavelength masks, each its own pop-up --
         button(bar, "Crop...", self.open_crop).pack(side="left", padx=(0, p(4)))
-        button(bar, "Mask λ...", self.open_mask).pack(side="left")
+        button(bar, "Mask λ...", self.open_mask).pack(side="left", padx=(0, p(4)))
+        button(bar, "Scatter...", self.open_scatter).pack(side="left")
         self._crop_win = None
         self._mask_win = None
+        self._scatter_win = None
 
         # -- analysis tools, each in its own pop-up window --
         sep()
@@ -134,6 +137,10 @@ class TRESViewer(_MapFigure, _Export):
         """Open (or raise) the wavelength-mask window."""
         self._open("_mask_win", MaskDialog)
 
+    def open_scatter(self):
+        """Open (or raise) the solvent-scatter (Rayleigh / Raman) window."""
+        self._open("_scatter_win", ScatterDialog)
+
     def _close_dialogs(self):
         """Drop every open Crop / Mask / Kinetics / Global-analysis window.
 
@@ -141,15 +148,17 @@ class TRESViewer(_MapFigure, _Export):
         are that file's map, and a fit window keeps that file's time range, t0
         and result. Closing a Global-analysis window also stops its fit.
         """
-        for w in (self._crop_win, self._mask_win, self._kinetics_win, self._global_win):
+        for w in (self._crop_win, self._mask_win, self._kinetics_win, self._global_win,
+                  self._scatter_win):
             if w is not None and w.alive:
                 w._on_close()
-        self._crop_win = self._mask_win = None
+        self._crop_win = self._mask_win = self._scatter_win = None
         self._kinetics_win = self._global_win = None
 
     def _tell_dialogs(self):
         """Let the open pop-up windows follow a change made in this window."""
-        for w in (self._crop_win, self._mask_win, self._kinetics_win, self._global_win):
+        for w in (self._crop_win, self._mask_win, self._kinetics_win, self._global_win,
+                  self._scatter_win):
             if w is not None and w.alive:
                 w.model_changed()
 
@@ -255,6 +264,11 @@ class TRESViewer(_MapFigure, _Export):
         self.var_solvinfo = tk.StringVar(value=self.NO_SOLVENT)
         ttk.Label(g, textvariable=self.var_solvinfo, style="Val.TLabel",
                   foreground=PIN, wraplength=p(160), justify="left").pack(anchor="w")
+        # the solvent's Rayleigh / Raman bands, fitted in the Scatter window
+        self.var_scat = tk.BooleanVar(value=False)
+        self.chk_scat = ttk.Checkbutton(g, text="Remove scatter", variable=self.var_scat,
+                                        command=self.apply_params, state="disabled")
+        self.chk_scat.pack(anchor="w", pady=(p(2), 0))
 
         # -- Display: how the map is shown --
         g = group(row, "Display")
@@ -300,8 +314,15 @@ class TRESViewer(_MapFigure, _Export):
     NO_SOLVENT = "no solvent - load one in Crop..."
 
     def _sync_solvent_ui(self):
-        """Mirror the model's solvent state into the checkbox and its label."""
+        """Mirror the model's solvent state into the checkbox and its label
+        (and its scatter removal into that checkbox)."""
         m = self.model
+        if m and m.scatter:
+            self.chk_scat.configure(state="normal")
+            self.var_scat.set(m.scatter_sub)
+        else:
+            self.var_scat.set(False)
+            self.chk_scat.configure(state="disabled")
         if not m or m.solvent is None:
             self.var_solv.set(False)
             self.chk_solv.configure(state="disabled")
@@ -495,7 +516,8 @@ class TRESViewer(_MapFigure, _Export):
                 bool(self.var_irf.get()), bool(self.var_t0.get()),
                 bool(self.var_bgsub.get()), self.var_bg_lo.get().strip(),
                 self.var_bg_hi.get().strip(),
-                bool(self.var_solv.get()) and m.solvent is not None)
+                bool(self.var_solv.get()) and m.solvent is not None,
+                bool(self.var_scat.get()) and bool(m.scatter))
 
     def _model_settings(self):
         """The same settings as the model holds them, written the way the
@@ -504,7 +526,7 @@ class TRESViewer(_MapFigure, _Export):
         label = next((k for k, v in self._bins.items() if v == m.rebin), None)
         return (f"{m.t_max_ps:.0f}", label, bool(m.first_is_irf),
                 bool(m.t0_align), bool(m.bg_sub), f"{m.bg_lo_ps:g}",
-                f"{m.bg_hi_ps:g}", bool(m.solvent_sub))
+                f"{m.bg_hi_ps:g}", bool(m.solvent_sub), bool(m.scatter_sub))
 
     def apply_params(self):
         if not self.model:
@@ -542,6 +564,7 @@ class TRESViewer(_MapFigure, _Export):
         m.bg_lo_ps = self._float_var(self.var_bg_lo, default[0] - t0_before)
         m.bg_hi_ps = self._float_var(self.var_bg_hi, default[1] - t0_before)
         m.solvent_sub = self.var_solv.get() and m.solvent is not None
+        m.scatter_sub = bool(self.var_scat.get()) and bool(m.scatter)
         m.rebuild()
 
         # The window is quoted in display time, so moving t0 - by aligning to the

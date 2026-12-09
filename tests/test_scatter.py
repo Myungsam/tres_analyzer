@@ -1,0 +1,503 @@
+"""1.8: solvent scatter (Rayleigh / Raman) removal and the solvent database (tcspc_analysis/scatter.py,
+dialogs/scatter.py). Needs no measurement: the records are synthetic .phu files written here.
+
+    python test_scatter.py            every section
+    python test_scatter.py SC-5       one section
+
+SC-1  the band map is the same counts on any binning (a band is counts in nm and ps of the record)
+SC-2  a pure solvent: detect_bands finds the bands, fit_scatter puts them back where they were made, with the
+      time width inside IRF FWHM +/- 10 % and the line FWHM below 10 nm, and takes > 98 % of them out
+SC-3  the database: save, read back, replace the same solvent + excitation, an unreadable file is not overwritten
+SC-4  bands_from_entry: same excitation -> same lines; another excitation -> Raman keeps its shift in cm-1
+SC-5  a sample: the solvent's entry, fitted again with tight limits, takes the scatter out and leaves the emission
+SC-6  TRESModel: removal on / off, across BIN, crop, OFFSET, t0 and copy_settings_from
+SC-8  a sample whose lines moved (repeat measurement): the stored centres are refitted within +/-3 nm
+SC-9  a line that is not a Gaussian: its measured shape goes into the database and takes out more; the
+      removal figures; Poisson weighting
+SC-10 Rayleigh / Raman / instrument labels, the listed solvent lines, the check across excitations
+SC-7  the window (needs Tk and a display): detect, fit, save, load, apply, switch off in the main window
+"""
+import os
+import struct
+import sys
+import tempfile
+import time
+import traceback
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+sys.dont_write_bytecode = True
+TMP = tempfile.mkdtemp(prefix="tcspc_scatter_")
+os.environ["TCSPC_SOLVENT_DB"] = os.path.join(TMP, "db.json")      # never the program folder's
+
+from tcspc_analysis import scatter as sc            # noqa: E402
+from tcspc_analysis.model import TRESModel          # noqa: E402
+from tcspc_analysis.phu import read_phu             # noqa: E402
+
+ONLY = [a for a in sys.argv[1:] if not a.startswith("-")]
+fails = []
+_cur = [""]
+
+
+def check(name, ok, detail=""):
+    name = f"{_cur[0]}: {name}"
+    print(("PASS " if ok else "FAIL ") + name + (f"  [{detail}]" if detail and not ok else ""))
+    if not ok:
+        fails.append(name)
+
+
+def _raises(fn, exc=Exception):
+    try:
+        fn()
+    except exc:
+        return True
+    return False
+
+
+def section(item):
+    go = not ONLY or item in ONLY
+    _cur[0] = item
+    return go
+
+
+# --------------------------------------------------------------------------
+# synthetic records
+# --------------------------------------------------------------------------
+RES = 8.0                       # ps per bin
+NBINS = 4000
+EXC = 450.0                     # excitation, nm
+WLS = np.arange(400.0, 700.1, 4.0)
+PEAK = 8000.0                   # IRF peak, ps of record
+SHIFT = 2900.0                  # the Raman line's shift, cm-1
+RAMAN = sc.center_from_shift(EXC, SHIFT)
+
+
+def irf_shape(t):
+    """An IRF that is not a Gaussian: a peak, a shoulder 1 ns later and a tail, like the real detector."""
+    g = np.exp(-0.5 * ((t - PEAK) / 60.0) ** 2)
+    shoulder = 0.04 * np.exp(-0.5 * ((t - PEAK - 1000.0) / 150.0) ** 2)
+    tail = 0.01 * np.where(t > PEAK, np.exp(-(t - PEAK) / 800.0), 0.0) * (1 - np.exp(-0.5 * ((t - PEAK) / 60.0) ** 2))
+    return g + shoulder + tail
+
+
+def write_phu(path, counts, wls):
+    """A .phu with these counts (curves x bins) at these wavelengths (read_phu's tags only)."""
+    ncurves, nbins = counts.shape
+    tags = [("HistoResult_NumberOfCurves", -1, 0x10000008, ncurves)]
+    for i in range(ncurves):
+        tags += [("HistResDscr_HistogramBins", i, 0x10000008, nbins),
+                 ("HistResDscr_DataOffset", i, 0x10000008, None),
+                 ("HistResDscr_MDescResolution", i, 0x20000008, RES * 1e-12),
+                 ("ParValue0", i, 0x20000008, float(wls[i]))]
+    tags.append(("Header_End", -1, 0xFFFF0008, 0))
+    size = 16 + 48 * len(tags)
+    out = bytearray(b"PQHISTO\x00" + b"1.0\x00\x00\x00\x00\x00")
+    for name, idx, typ, val in tags:
+        if name == "HistResDscr_DataOffset":
+            val = size + 4 * nbins * idx
+        out += name.encode("ascii").ljust(32, b"\x00") + struct.pack("<i", idx) + struct.pack("<I", typ)
+        out += struct.pack("<d", val) if isinstance(val, float) else struct.pack("<q", int(val))
+    out += np.clip(np.rint(counts), 0, None).astype("<u4").tobytes()
+    with open(path, "wb") as fh:
+        fh.write(out)
+    return path
+
+
+def records():
+    """(solvent path, sample path, emission map of the sample (without noise or background))."""
+    rng = np.random.default_rng(7)
+    t = (np.arange(NBINS) + 0.5) * RES
+    irf = irf_shape(t)
+    pulse = irf / irf.sum()
+    lines = sc.band_spectrum(WLS, EXC + 0.4, 7.0)[:, None] * 2e6 + \
+        sc.band_spectrum(WLS, RAMAN, 8.0)[:, None] * 1.2e5
+    scatter = lines * pulse[None, :]
+    # the sample's emission: one decay of 2.5 ns, a broad band at 560 nm, started by the same pulse
+    decay = np.convolve(pulse, np.exp(-np.arange(NBINS) * RES / 2500.0))[:NBINS]
+    emission = 4e5 * np.exp(-0.5 * ((WLS - 560.0) / 45.0) ** 2)[:, None] * decay[None, :]
+    bg = 3.0
+    irf_curve = rng.poisson(5e5 * pulse + bg)
+    solv = rng.poisson(scatter + bg)
+    samp = rng.poisson(0.5 * scatter + emission + bg)
+    wls = np.concatenate(([EXC], WLS))
+    p1 = write_phu(os.path.join(TMP, "solvent.phu"), np.vstack([irf_curve, solv]), wls)
+    p2 = write_phu(os.path.join(TMP, "sample.phu"), np.vstack([irf_curve, samp]), wls)
+    return p1, p2, emission
+
+
+SOLV, SAMP, EMISSION = records()
+
+
+def fit_window(m, before=2000.0, after=8000.0):
+    edges = m.t_edges_record()
+    sel = np.nonzero((edges[:-1] >= m.irf_peak_ps - before) & (edges[1:] <= m.irf_peak_ps + after))[0]
+    return sel[0], sel[-1] + 1
+
+
+def solvent_fit():
+    m = TRESModel(read_phu(SOLV))
+    i0, i1 = fit_window(m)
+    edges = m.t_edges_record()[i0:i1 + 1]
+    D = m.E[:, i0:i1]
+    bands = sc.detect_bands(D, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, n_max=4, excitation_nm=EXC)
+    res = sc.fit_scatter(D, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, bands, excitation_nm=EXC,
+                         profile=sc.irf_profile_of(m))
+    return m, D, bands, res
+
+
+# --------------------------------------------------------------------------
+if section("SC-1"):
+    bands = [{"center_nm": 500.0, "fwhm_nm": 6.0, "t_ps": 1000.0, "width_ps": 80.0, "amp": 1e4}]
+    wls = np.arange(480.0, 520.1, 2.0)
+    fine = sc.scatter_map(bands, wls, np.arange(0.0, 4000.1, 4.0))
+    coarse = sc.scatter_map(bands, wls, np.arange(0.0, 4000.1, 32.0))
+    check("rebinning by 8 keeps every count", np.allclose(fine.reshape(wls.size, -1, 8).sum(2), coarse))
+    check("the total over time at the centre is the amplitude", abs(fine[10].sum() - 1e4) < 1e-6 * 1e4)
+    check("the line is a Gaussian of that FWHM", np.isclose(sc.band_spectrum(503.0, 500.0, 6.0), 0.5))
+    m = TRESModel(read_phu(SOLV))
+    prof = sc.irf_profile_of(m)
+    share = prof.share(m.t_edges_record(), m.irf_peak_ps, m.irf_fwhm_ps)
+    check("the measured-IRF profile has unit area", abs(share.sum() - 1) < 1e-3, share.sum())
+    wide = prof.share(np.arange(0.0, NBINS * RES + 1, 1.0), m.irf_peak_ps, 1.1 * m.irf_fwhm_ps)
+    above = np.nonzero(wide >= wide.max() / 2)[0]
+    check("stretching the profile stretches its FWHM", abs((above[-1] - above[0] + 1) / (1.1 * m.irf_fwhm_ps) - 1) < 0.1,
+          (above[-1] - above[0] + 1, 1.1 * m.irf_fwhm_ps))
+
+if section("SC-2"):
+    m, D, bands, res = solvent_fit()
+    centres = sorted(b["center_nm"] for b in bands)
+    check("detect_bands finds the two lines", len(bands) == 2 and abs(centres[0] - EXC) < 3
+          and abs(centres[1] - RAMAN) < 3, centres)
+    got = sorted(res["bands"], key=lambda b: b["center_nm"])
+    check("Rayleigh centre", abs(got[0]["center_nm"] - (EXC + 0.4)) < 0.3, got[0]["center_nm"])
+    check("Raman centre", abs(got[1]["center_nm"] - RAMAN) < 0.5, got[1]["center_nm"])
+    check("kinds", [b["kind"] for b in got] == ["rayleigh", "raman"], [b["kind"] for b in got])
+    check("Raman shift", abs(got[1]["shift_cm1"] - SHIFT) < 25, got[1]["shift_cm1"])
+    check("line FWHM below 10 nm", all(b["fwhm_nm"] < 10 for b in got))
+    check("time width within IRF +/- 10 %", all(0.9 - 1e-9 <= b["width_ratio"] <= 1.1 + 1e-9 for b in got))
+    check("amplitude ratio", abs(got[1]["amp"] / got[0]["amp"] - 0.06) < 0.01, got[1]["amp"] / got[0]["amp"])
+    near = np.abs(m.times + m.t0 - m.irf_peak_ps)[None, :] <= 3 * m.irf_fwhm_ps
+    i0, i1 = fit_window(m)
+    keep = near[:, i0:i1] & np.ones((m.n_w, 1), bool)
+    removed = 1 - np.abs(D - res["S"])[keep].sum() / np.abs(D)[keep].sum()
+    check("> 98 % of the scatter taken out", removed > 0.98, removed)
+    bad = sc.fit_scatter(D, m.wls, m.t_edges_record()[i0:i1 + 1], m.irf_peak_ps, m.irf_fwhm_ps,
+                         [dict(b, width_ps=3 * m.irf_fwhm_ps) for b in bands], excitation_nm=EXC)
+    check("a start outside the width limits is pulled inside", all(abs(b["width_ratio"] - 1) <= 0.1 + 1e-9
+                                                                  for b in bad["bands"]))
+    for args, word in ((dict(bands=[]), "band"), (dict(irf_fwhm_ps=0.0), "IRF")):
+        kw = dict(D=D, wls=m.wls, t_edges=m.t_edges_record()[i0:i1 + 1], irf_peak_ps=m.irf_peak_ps,
+                  irf_fwhm_ps=m.irf_fwhm_ps, bands=bands)
+        kw.update(args)
+        try:
+            sc.fit_scatter(**kw)
+            check(f"refuses {list(args)}", False)
+        except sc.FitInputError as exc:
+            check(f"refuses {list(args)} with a sentence", word in str(exc), str(exc))
+
+if section("SC-3"):
+    _, _, _, res = solvent_fit()
+    path = os.path.join(TMP, "db_sc3.json")
+    db = sc.SolventDB(path)
+    check("a database that is not there is empty", db.entries == [])
+    e = sc.entry_from_fit(res, "DMSO", EXC, "solvent.phu")
+    check("replaced? no", db.add(e) is False)
+    db2 = sc.SolventDB(path)
+    check("read back", db2.entries == db.entries and db2.entries[0]["solvent"] == "DMSO")
+    e2 = dict(e, note="again")
+    check("same solvent (case ignored) + excitation replaces", db2.add(dict(e2, solvent="dmso")) is True
+          and len(db2.entries) == 1)
+    db2.add(dict(e, excitation_nm=405.0))
+    check("another excitation is another entry", len(sc.SolventDB(path).entries) == 2)
+    check("find: nearest excitation", sc.SolventDB(path).find("DMSO", 410)["excitation_nm"] == 405.0)
+    for bad_args in (("", EXC), ("DMSO", None)):
+        try:
+            sc.entry_from_fit(res, *bad_args)
+            check(f"entry_from_fit refuses {bad_args}", False)
+        except ValueError:
+            check(f"entry_from_fit refuses {bad_args}", True)
+    broken = os.path.join(TMP, "broken.json")
+    with open(broken, "w") as fh:
+        fh.write("{not json")
+    db3 = sc.SolventDB.open_or_empty(broken)
+    try:
+        db3.add(e)
+        check("an unreadable file is not overwritten", False)
+    except OSError:
+        check("an unreadable file is not overwritten", open(broken).read() == "{not json")
+
+if section("SC-4"):
+    entry = {"solvent": "X", "excitation_nm": 450.0, "bands": [
+        {"kind": "rayleigh", "center_nm": 450.4, "shift_cm1": -19.7, "fwhm_nm": 7.0, "t_offset_ps": 5.0,
+         "width_ratio": 1.2, "rel_amp": 1.0},
+        {"kind": "raman", "center_nm": RAMAN, "shift_cm1": SHIFT, "fwhm_nm": 8.0, "t_offset_ps": -3.0,
+         "width_ratio": 0.97, "rel_amp": 0.06}]}
+    same = sc.bands_from_entry(entry, 10000.0, 100.0)
+    check("same excitation: same centres", [b["center_nm"] for b in same] == [450.4, RAMAN])
+    check("time position from the IRF peak", [b["t_ps"] for b in same] == [10005.0, 9997.0])
+    check("time width ratio kept inside +/- 10 %", np.allclose([b["width_ps"] for b in same], [110.0, 97.0]))
+    moved = sc.bands_from_entry(entry, 10000.0, 100.0, excitation_nm=405.0)
+    check("another excitation: Rayleigh follows it", abs(moved[0]["center_nm"] - 405.4) < 1e-9)
+    check("another excitation: Raman keeps its shift",
+          abs(sc.raman_shift_cm1(405.0, moved[1]["center_nm"]) - SHIFT) < 1e-6, moved[1]["center_nm"])
+
+if section("SC-5"):
+    _, _, _, res = solvent_fit()
+    entry = sc.entry_from_fit(res, "DMSO", EXC, "solvent.phu")
+    m = TRESModel(read_phu(SAMP))
+    i0, i1 = fit_window(m)
+    edges = m.t_edges_record()[i0:i1 + 1]
+    D = m.E[:, i0:i1]
+    start = sc.bands_from_entry(entry, m.irf_peak_ps, m.irf_fwhm_ps)
+    t = time.time()
+    r = sc.fit_scatter(D, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, start, taus=[1000.0], fix_fwhm=True,
+                       center_tol_nm=sc.DB_CENTER_TOL_NM, excitation_nm=EXC, profile=sc.irf_profile_of(m))
+    print(f"      (sample fit {time.time() - t:.1f} s)")
+    # (compared as scatter maps: the entry's measured line and the fitted Gaussian differ a little in shape)
+    ratio = [float(np.nansum(r["S"][np.abs(m.wls - c) < 10]) / np.nansum(res["S"][np.abs(m.wls - c) < 10]))
+             for c in (EXC, RAMAN)]
+    check("the sample's scatter is half the solvent's", all(abs(x - 0.5) < 0.05 for x in ratio), ratio)
+    check("the emission lifetime is found", abs(r["taus"][0] - 2500) < 150, r["taus"])
+    em = EMISSION.reshape(EMISSION.shape[0], -1, m.rebin).sum(axis=2)[:, i0:i1]   # on the map's bins
+    # under the Raman line, while the pulse lasts (that is where the scatter is)
+    cells = (np.abs(m.wls - RAMAN) <= 8)[:, None] & (np.abs(m.times[i0:i1] + m.t0 - m.irf_peak_ps)
+                                                     <= 2 * m.irf_fwhm_ps)[None, :]
+    left_before = np.abs(D - em)[cells].sum() / em[cells].sum()
+    left_after = np.abs(D - r["S"] - em)[cells].sum() / em[cells].sum()
+    check("under the Raman line the map is the emission again", left_after < 0.15 and left_after < left_before / 3,
+          (left_before, left_after))
+
+if section("SC-8"):
+    # a repeat measurement: the sample's lines sit 2.5 nm (and -2 nm) away from the stored ones
+    _, _, _, res = solvent_fit()
+    entry = sc.entry_from_fit(res, "DMSO", EXC, "solvent.phu")
+    m = TRESModel(read_phu(SAMP))
+    i0, i1 = fit_window(m)
+    edges = m.t_edges_record()[i0:i1 + 1]
+    prof = sc.irf_profile_of(m)
+    true = sorted(res["bands"], key=lambda b: b["center_nm"])
+    moved = [dict(true[0], center_nm=true[0]["center_nm"] + 2.5), dict(true[1], center_nm=true[1]["center_nm"] - 2.0)]
+    rng = np.random.default_rng(3)
+    D = rng.poisson(sc.scatter_map(moved, m.wls, edges, prof) + 3.0) - 3.0
+    start = sc.bands_from_entry(entry, m.irf_peak_ps, m.irf_fwhm_ps)
+    r = sc.fit_scatter(D, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, start, fix_fwhm=True,
+                       center_tol_nm=sc.DB_CENTER_TOL_NM, excitation_nm=EXC, profile=prof)
+    got = sorted(r["bands"], key=lambda b: b["center_nm"])
+    err = [g["center_nm"] - t["center_nm"] for g, t in zip(got, moved)]
+    check("the centres are found again within +/-3 nm of the stored ones", all(abs(e) < 0.3 for e in err), err)
+    check("and never further than 3 nm", all(abs(g["center_nm"] - b["center_nm"]) <= 3 + 1e-9
+                                              for g, b in zip(got, start)))
+
+if section("SC-9"):
+    m = TRESModel(read_phu(SOLV))
+    i0, i1 = fit_window(m)
+    edges = m.t_edges_record()[i0:i1 + 1]
+    prof = sc.irf_profile_of(m)
+    flat = [dict(center_nm=EXC + 0.4, fwhm_nm=8.0, shape=5.0, t_ps=m.irf_peak_ps, width_ps=m.irf_fwhm_ps, amp=2e6),
+            dict(center_nm=RAMAN, fwhm_nm=8.0, shape=5.0, t_ps=m.irf_peak_ps, width_ps=m.irf_fwhm_ps, amp=1.2e5)]
+    rng = np.random.default_rng(5)
+    D = rng.poisson(sc.scatter_map(flat, m.wls, edges, prof) + 3.0) - 3.0
+    start = sc.detect_bands(D, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, n_max=2, excitation_nm=EXC)
+    gauss = sc.fit_scatter(D, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, start, excitation_nm=EXC, profile=prof)
+    check("every band gets a measured line shape", all(b.get("measured_y") for b in gauss["bands"]))
+    entry = sc.entry_from_fit(gauss, "flat", EXC, wl_offset=0.0)
+    check("... and it is stored with the entry", all(b.get("line_y") for b in entry["bands"]))
+    back = sc.bands_from_entry(entry, m.irf_peak_ps, m.irf_fwhm_ps)
+    check("bands_from_entry hands it on (and not when asked for Gaussians)",
+          all(b.get("line_y") for b in back) and not any(b.get("line_y") for b in sc.bands_from_entry(
+              entry, m.irf_peak_ps, m.irf_fwhm_ps, measured_lines=False)))
+    shifted = rng.poisson(sc.scatter_map([dict(b, center_nm=b["center_nm"] + 1.5) for b in flat],
+                                         m.wls, edges, prof) + 3.0) - 3.0
+    g2 = sc.fit_scatter(shifted, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps,
+                        sc.bands_from_entry(entry, m.irf_peak_ps, m.irf_fwhm_ps, measured_lines=False),
+                        fix_fwhm=True, center_tol_nm=3, excitation_nm=EXC, profile=prof)
+    l2 = sc.fit_scatter(shifted, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, back,
+                        center_tol_nm=3, excitation_nm=EXC, profile=prof)
+    rg = [q["removed"] for q in g2["quality"]]
+    rl = [q["removed"] for q in l2["quality"]]
+    check("the measured shape takes out more than the Gaussian", all(a > b for a, b in zip(rl, rg)), (rg, rl))
+    check("... close to what the noise allows", all(q["removed"] > 1 - q["noise_floor"] - 0.03 for q in l2["quality"]),
+          [(q["removed"], 1 - q["noise_floor"]) for q in l2["quality"]])
+    check("... and its centre still moves (+1.5 nm)", all(abs(b["center_nm"] - f["center_nm"] - 1.5) < 0.3
+                                                          for b, f in zip(sorted(l2["bands"], key=lambda b: b["center_nm"]), flat)))
+    check("the Gaussian fit's dip below 0 is reported", max(q["undershoot"] for q in g2["quality"]) > 0.005,
+          [q["undershoot"] for q in g2["quality"]])
+    exact = sc.removal_quality(shifted, sc.scatter_map([dict(b, center_nm=b["center_nm"] + 1.5) for b in flat],
+                                                         m.wls, edges, prof), np.zeros_like(shifted),
+                               m.wls, edges, [dict(b, center_nm=b["center_nm"] + 1.5) for b in flat], m.irf_fwhm_ps)
+    check("the true scatter takes out what the noise allows", all(abs(q["removed"] - (1 - q["noise_floor"])) < 0.05
+                                                                 for q in exact), exact)
+    # Poisson weighting, on a line the model describes exactly: the same centre and amplitude, chi2 near 1
+    one = [dict(center_nm=451.9, fwhm_nm=8.0, t_ps=m.irf_peak_ps, width_ps=m.irf_fwhm_ps, amp=2e6)]
+    Dg = rng.poisson(sc.scatter_map(one, m.wls, edges, prof) + 3.0) - 3.0
+    kw = dict(center_tol_nm=3, fix_fwhm=True, fix_t=True, fix_width=True, profile=prof)
+    plain = sc.fit_scatter(Dg, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, [dict(one[0], center_nm=450.4)], **kw)
+    w = sc.fit_scatter(Dg, m.wls, edges, m.irf_peak_ps, m.irf_fwhm_ps, [dict(one[0], center_nm=450.4)],
+                       weighting="poisson", taus=[2000.0], **kw)
+    check("Poisson weighting (with an emission term): centre and amplitude as without",
+          abs(w["bands"][0]["center_nm"] - 451.9) < 0.02 and abs(w["bands"][0]["amp"] / 2e6 - 1) < 0.002
+          and abs(plain["bands"][0]["center_nm"] - 451.9) < 0.02, (w["bands"][0], plain["bands"][0]))
+    check("... and chi2 per cell near 1", w["weighting"] == "poisson" and 0.5 < w["chi2"] < 3 and plain["chi2"] is None,
+          w["chi2"])
+
+if section("SC-6"):
+    m, _, _, res = solvent_fit()
+    raw = m.E.copy()
+    m.set_scatter(res["bands"], "irf")
+    check("stored, not yet on", m.scatter and not m.scatter_active and np.array_equal(m.E, raw))
+    m.scatter_sub = True
+    m.rebuild()
+    total = lambda A: float(np.nansum(np.abs(A)))      # noqa: E731
+    check("on: most of the map is gone (what is left is noise)", total(m.E) < 0.1 * total(raw),
+          total(m.E) / total(raw))
+    # E = E_raw - scatter - background, and the background is now taken without the scatter
+    check("S_scatter is what was taken out", np.allclose(raw - m.S_scatter, m.E, atol=1e-3 * np.abs(raw).max()))
+    before = np.nansum(m.S_scatter)
+    m.rebin = 16
+    m.rebuild()
+    check("BIN x4: the same counts are taken out", abs(np.nansum(m.S_scatter) / before - 1) < 1e-6)
+    m.crop_wl = (430.0, 600.0)
+    m.rebuild()
+    check("crop: the rows follow", m.S_scatter.shape == m.E.shape)
+    m.wl_offset = 2.0
+    m.rebuild()
+    shown = m.scatter_bands_shown()
+    check("OFFSET moves the lines with the axis",
+          abs(min(b["center_nm"] for b in shown) - (EXC + 0.4 + 2.0)) < 0.5)
+    m.t0_align = True
+    m.rebuild()
+    check("t0 at IRF peak changes nothing taken out", abs(np.nansum(m.S_scatter) - np.nansum(
+        sc.scatter_map(m.scatter, m.wls - m.wl_offset, m.t_edges_record(), sc.irf_profile_of(m)))) < 1e-6)
+    other = TRESModel(m.phu, build=False)
+    other.copy_settings_from(m)
+    other.rebuild()
+    check("copy_settings_from carries the removal", other.scatter_active and np.allclose(other.E, m.E, equal_nan=True))
+    m.scatter_sub = False
+    m.rebuild()
+    check("off: S_scatter is None", m.S_scatter is None)
+    m.set_scatter(None)
+    check("cleared", m.scatter is None and not m.scatter_sub)
+
+if section("SC-10"):
+    # labels
+    check("band_kind: Rayleigh, Raman, instrument on the blue side and beyond 4000 cm-1",
+          [sc.band_kind(c, 405.0) for c in (403.0, 455.0, 328.5, 500.0)] == ["rayleigh", "raman", "instrument",
+                                                                            "instrument"])
+    check("listed lines: DMSO 2990 cm-1 is its C-H stretch",
+          [x[0] for x in sc.known_raman_lines("DMSO", 2990, 100)] == [2997, 2913]
+          and sc.known_raman_lines("unknown", 2990, 100) == [])
+
+    def entry(exc, offset=0.0):
+        bands = [{"kind": "raman", "center_nm": exc - 72.0 + offset, "fwhm_nm": 5.0, "shift_cm1": 0.0},
+                 {"kind": "rayleigh", "center_nm": exc + offset, "fwhm_nm": 8.0, "shift_cm1": 0.0},
+                 {"kind": "raman", "center_nm": sc.center_from_shift(exc, 2990.0) + offset, "fwhm_nm": 8.0,
+                  "shift_cm1": 2990.0}]
+        return {"solvent": "X", "excitation_nm": exc + offset, "shift_ref_nm": exc + offset, "wl_offset": offset,
+                "bands": bands}
+    es = [entry(375.0), entry(405.0, -50.0), entry(485.0)]
+    got = sc.excitation_check(es[0], es[1:])
+    check("across excitations: the band 72 nm below the laser is the instrument's, the other Raman",
+          got[1] is None and got[0]["kind"] == "instrument" and got[2]["kind"] == "raman" and got[2]["of"] == 2,
+          got)
+    moved = sc.bands_from_entry(es[0], 9000.0, 100.0, excitation_nm=405.0)
+    check("an old 'raman' label on the blue side is read as instrument, and keeps its nm from the laser",
+          moved[0]["kind"] == "instrument" and abs(moved[0]["center_nm"] - 333.0) < 1e-6
+          and abs(moved[2]["center_nm"] - sc.center_from_shift(405.0, 2990.0)) < 1e-6, moved)
+
+if section("SC-7"):
+    try:
+        import tkinter as tk
+        from tkinter import ttk
+        root = tk.Tk()
+    except Exception as exc:                # noqa: BLE001 - no Tk / no display here
+        print(f"SKIP SC-7: no Tk display ({exc})")
+        root = None
+    if root is not None:
+        from tcspc_analysis import theme
+        from tcspc_analysis.dialogs import scatter as dlg_mod
+        from tcspc_analysis.viewer import TRESViewer
+        boxes, cb_errors = [], []
+        for kind in ("showerror", "showwarning", "showinfo"):
+            setattr(dlg_mod.messagebox, kind, lambda t="", msg="", _k=kind, **kw: boxes.append((_k, t, str(msg))))
+        dlg_mod.messagebox.askyesno = lambda *a, **k: True
+        root.report_callback_exception = lambda *a: cb_errors.append("".join(traceback.format_exception(*a)))
+        theme.apply_theme(root)
+
+        def pump(sec=0.0):
+            end = time.time() + sec
+            root.update()
+            while time.time() < end:
+                root.update(); time.sleep(0.01)
+
+        def wait(cond, limit=120.0):
+            end = time.time() + limit
+            while not cond() and time.time() < end:
+                pump(0.05)
+            return cond()
+
+        top = tk.Toplevel(root); top.geometry("1440x920+0+0")
+        tab = ttk.Frame(top); tab.pack(fill="both", expand=True)
+        app = TRESViewer(tab, SOLV)
+        pump(0.3)
+        check("Remove scatter is off and locked without a fit", str(app.chk_scat.cget("state")) == "disabled")
+        app.open_scatter()
+        pump(0.5)
+        w = app._scatter_win
+        check("the window opens", w is not None and w.alive)
+        check("no FFT option in the Scatter window", not any(hasattr(w, n) for n in ("var_detect", "var_tshape", "var_klo")))
+        w.var_taus.set("")
+        w._detect()
+        check("detect fills the table", len(w.table.rows) == 2, len(w.table.rows))
+        w.run_fit()
+        check("fit finishes", wait(lambda: not w._running) and w._last is not None, w.var_status.get())
+        w.var_solvent.set("TestSolvent")
+        w._report(w._last)
+        report = w.txt.get("1.0", "end")
+        check("the report labels the bands", "labels (shift from" in report and "FFT" not in report,
+              report[-600:])
+        w.var_axis.set(dlg_mod.AXES[1])
+        w._redraw_spec()
+        pump(0.2)
+        check("the spectrum on the Raman-shift axis", "Raman shift" in w.ax_spec.get_xlabel(), w.ax_spec.get_xlabel())
+        w.var_axis.set(dlg_mod.AXES[0])
+        w._save_entry()
+        db = sc.SolventDB()
+        check("saved to the database", len(db.entries) == 1 and db.entries[0]["solvent"] == "TestSolvent")
+        raw = app.model.E.copy()
+        w._apply()
+        pump(0.3)
+        check("apply removes the scatter from the main map",
+              np.nansum(np.abs(app.model.E)) < 0.1 * np.nansum(np.abs(raw)))
+        check("Remove scatter is ticked", str(app.chk_scat.cget("state")) == "normal" and app.var_scat.get())
+        check("the export note says so", "scatter removed" in app._export_note())
+        app.var_scat.set(False)
+        app.apply_params()
+        pump(0.2)
+        check("unticking puts it back", np.allclose(app.model.E, raw, equal_nan=True))
+        # the sample, from the database
+        app.load(SAMP)
+        pump(0.3)
+        app.open_scatter()
+        pump(0.5)
+        w = app._scatter_win
+        check("the entry is offered", w.var_entry.get().startswith("TestSolvent"), w.var_entry.get())
+        w._load_entry()
+        check("load fills the table and tightens the limits",
+              len(w.table.rows) == 2 and w.var_fix_fw.get() and w.var_ctol.get() == "3")
+        w.var_taus.set("1000")
+        w.run_fit()
+        check("sample fit finishes", wait(lambda: not w._running) and w._last is not None, w.var_status.get())
+        w._apply()
+        pump(0.3)
+        check("removal on the sample", app.model.scatter_active)
+        w._on_close()
+        top.destroy()
+        root.destroy()
+        check("no message box", not boxes, boxes)
+        check("no Tk callback exception", not cb_errors, cb_errors[0][-900:] if cb_errors else "")
+
+print("\nRESULT:", "ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")
+sys.exit(1 if fails else 0)

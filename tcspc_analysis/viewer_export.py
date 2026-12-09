@@ -125,6 +125,9 @@ class _Export:
         if m.solvent_active:
             bits.append(f"solvent subtracted x{m.solvent_scale:g} "
                         f'({os.path.basename(m.solvent["path"])})')
+        if m.scatter_active:
+            bits.append("scatter removed at " + ", ".join(
+                f'{b["center_nm"]:.1f}' for b in m.scatter_bands_shown()) + " nm")
         return "  |  ".join(bits)
 
     def _extent_of(self, wls, times):
