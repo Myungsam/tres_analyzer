@@ -593,6 +593,33 @@ if section("SC-7"):
                 app._on_fft_axis()
                 pump(0.3)
                 check("back on the time axis", app._fft is not None and app._lfft is None)
+                if len(FFT_AXES) > 2:            # the PCA view (PR 6 on)
+                    app.var_fft_axis.set(FFT_AXES[2])
+                    app._on_fft_axis()
+                    pump(0.5)
+                    got = app.pca_result()
+                    check("PCA view: scores below in the section's place, loadings on the FFT map's",
+                          app.ax_psc.get_visible() and not app.ax_fsec.get_visible()
+                          and not app.cax_fft.get_visible() and len(app.ax_fft.get_lines()) >= 2
+                          and app._fft is None and app._lfft is None,
+                          [app.ax_psc.get_visible(), app.ax_fsec.get_visible()])
+                    # the scatter is off the map here (Remove scatter): the one emission is left
+                    check("PCA view: the map with its scatter removed holds one component above the noise",
+                          got.get("n_sig", 0) == 1 and "above the counting noise" in app.pca_hint(),
+                          got.get("error", got.get("n_sig")))
+                    app.open_global_analysis()
+                    pump(0.5)
+                    gw = app._global_win
+                    check("Global analysis shows the PCA guess",
+                          gw is not None and gw.var_pca_hint.get() == app.pca_hint(),
+                          None if gw is None else gw.var_pca_hint.get())
+                    if gw is not None:
+                        gw._on_close()
+                    app.var_fft_axis.set(FFT_AXES[0])
+                    app._on_fft_axis()
+                    pump(0.3)
+                    check("off PCA again: the section is back", app.ax_fsec.get_visible()
+                          and not app.ax_psc.get_visible())
             app.var_fft.set(False)
             app._on_fft_toggle()
             pump(0.2)
