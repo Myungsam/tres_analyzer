@@ -7,11 +7,15 @@
 결과가 1.7과 같은 변경(새 기능을 쓰지 않으면 값은 그대로):
 
 - Scatter 창(<b>Scatter...</b>): 용매의 Rayleigh·Raman 산란을 Gaussian 밴드 × 측정 IRF 모양(시간 폭은 IRF FWHM ±10 %)으로 시료 발광과 함께 전역 피팅하고 지도에서 뺌. 순수 용매의 피팅 결과(중심, Raman shift, FWHM, IRF 대비 시간 위치·폭, 상대 진폭)를 용매별 데이터베이스(`solvent_scatter_db.json`)에 저장하고, 시료에서 불러와 진폭만 새로 맞춰 뺌.
+- Scatter 창: 데이터베이스에 각 밴드의 측정한 선 모양을 함께 저장하고 시료에 그 모양을 씀(Line shape), Poisson 가중 선택(Weighting, 기본 none), 밴드마다 제거율·잡음 한계·음수 처짐을 보고서에 표시.
+- Scatter 창: 밴드 종류에 `instrument`(레이저보다 짧은 쪽이나 4000 cm⁻¹보다 먼 선) 추가, 보고서에 종류·알려진 용매 Raman 선·다른 들뜸 파장 항목과의 비교, 스펙트럼 그림의 Raman shift 축(Spectrum axis).
 - 본 화면 Solvent 묶음에 **Remove scatter** 체크박스. 켜면 산란을 뺀 뒤 배경을 뺌. 처리 조건 줄에 뺀 밴드의 파장을 적음.
 - 그림 아래 **Pin** 줄: 지도를 클릭하면 그 파장이 λ 칸에 들어가고, **Pin**이 λ ± Band width/2 안의 측정 곡선을 평균한 감쇠를 Decay 그림에 이름표와 함께 고정. **All of pin removed**로 모두 지움. solvent를 불러와 있으면 같은 밴드의 solvent 감쇠가 늘 함께 나옴.
 - 내보내기를 바꿈: **Export data...**와 CSV / .opju 체크 대신 **Export TRES CSV**(`_TRESmap`, `_steadystate`, 이전과 같은 파일), **Export pins CSV**(`_pinned_decays`, 새 파일), **Export OPJU...**. EADS·DADS는 Global analysis 창의 Export results가 CSV로 쓰면서 `.opju`용으로도 임시 저장함(본 화면에 따로 EADS 버튼 없음). CSV와 `.opju` 저장 창은 Open file로 연 데이터의 폴더에서 열림. `.opju`의 그래프는 `Data\data_format.opju`가 있으면 그 모양을 따름(데이터 구성은 그대로): TRES map은 Graph1, decay와 EADS는 Graph2처럼 한 그래프의 위·아래 층, DADS는 따로. 축 범위·색 단계·제목은 데이터에 맞춤, 색 막대 제목은 Counts. 화면 map의 Display 묶음에 Style(Heatmap / Filled contour), Levels, Z min / Z max를 추가하고 컬러맵에 jet, hot, cool을 더함(TA_Analyzer_rev5 참고).
 - `.opju`: TA_Analyzer_rev5와 같은 방식으로, 내보낸 CSV를 임시 저장했다가 opju dataset info 창의 Save로 Origin(COM, `comtypes`)이 새 프로젝트를 만듦. Book1의 시트 이름이 `이름_TRESmap` 같은 형식에서 TRES_map, Steady_state, Decays, EADS, DADS(, Kinetics_fit)로 바뀌고, 시트마다 그래프가 생김. 있는 `.opju`에 더하는 기능은 없어짐. originpro / pywin32 대신 comtypes가 필요.
 - Display 묶음에 **FFT view**(와 **FFT log**): 켜면 TRES map 오른쪽에 시간축 FFT map(가로 파장, 세로 주파수 GHz, 색은 진폭), 그 아래에 한 주파수의 진폭 단면(파장별)이 나옴. FFT map 위에서 마우스를 움직이면 단면의 주파수가 따라가고, 클릭하면 그 주파수에 고정(다시 클릭하면 풀림). 입력은 화면 map과 같은 곡선·시간 범위·Bin의 측정 counts 그대로(용매·산란·배경 빼기 전), 각 곡선 전체를 평균 빼기·창 함수·zero-padding 없이 FFT(`tcspc_analysis/fft.py`). 진폭은 한쪽 스펙트럼 기준(사인 진폭 a → 봉우리 a, 0 주파수 = 평균). 색 범위는 0 주파수를 뺀 나머지에 맞춤. 컬러맵은 TRES map과 같음.
+- FFT view에 **Scatter index**와 **cm-1 axis**: 켜면 FFT map에 산란 지수가 쓰는 주파수 대역(점선)과 찾은 밴드의 종류(Rayleigh, Raman, instr.)·Raman shift, 단면에 산란 지수(단면 크기에 맞춘 점선), 단면 아래쪽에 Raman shift 눈금과 읽기 칸의 shift. 산란 지수는 같은 원본 counts의 IRF 봉우리 −3 ns ~ +10 ns에서 구함. 두 번째 그리기에서 멈추던 FFT view 오류(커서 파장이 없을 때)를 고침.
+- FFT view에 축 선택(time / wavelength): wavelength면 스펙트럼마다 파장축으로 FFT해 넓은 발광(k < 0.05/nm)을 덜어 낸 sharp 성분 지도(가로 파장, 세로 지연 시간), 그 아래에 한 지연 시간의 스펙트럼과 sharp 성분, 안쪽에 |F(k)|. 마우스가 지연 시간을 고르고 클릭하면 고정. Scatter index도 켜면 밴드 라벨과, 밴드마다 파장축 FFT로 잰 시간 모양을 IRF와 비교한 작은 그림(상관값). FFT는 보기 전용이고 Scatter 창의 산란 찾기·빼기에는 쓰지 않음.
 
 ## 1.7에서 달라진 것
 

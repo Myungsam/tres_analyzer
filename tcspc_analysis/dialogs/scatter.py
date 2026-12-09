@@ -1,5 +1,9 @@
 """The Scatter window: fit the solvent's Rayleigh / Raman bands, take them out
-of the map, and keep them per solvent in the database."""
+of the map, and keep them per solvent in the database. Bands are labelled
+Rayleigh, Raman or instrument (scatter.band_kind), checked against the
+listed lines of the solvent and against its database entries at other
+excitations (scatter.excitation_check). The FFT views of the map are in the
+main window (viewer_fft): they are for looking, not for the removal."""
 import queue
 import threading
 
@@ -12,15 +16,19 @@ from matplotlib.gridspec import GridSpec
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from ..scatter import (DB_CENTER_TOL_NM, MAX_BAND_FWHM_NM, WIDTH_TOL, ScatterStopped, SolventDB, band_kind,
-                       bands_from_entry, detect_bands, entry_from_fit, fit_scatter,
-                       irf_profile_of)
+from ..scatter import (DB_CENTER_TOL_NM, KINDS, MAX_BAND_FWHM_NM, WIDTH_TOL, ScatterStopped, SolventDB,
+                       band_kind, band_width_cm1, bands_from_entry, detect_bands, entry_from_fit,
+                       excitation_check, fit_scatter, irf_profile_of, known_raman_lines,
+                       raman_shift_cm1)
 from ..theme import ACCENT, BG, FIXED_FONT, INK, INK_DIM, INK_FAINT, LINE, PANEL, PIN, px
 from ..ui import attach_toolbar, button, group, spin
 from .common import _FitDialog, _style_analysis_ax, fmt_ps, in_range, ink_legend, read_number
 
 MAX_BANDS = 6
 PROFILES = ("measured IRF", "Gaussian")
+LINES = ("Gaussian", "measured (from database)")
+WEIGHTS = ("none", "Poisson (1/sqrt(counts))")
+AXES = ("Wavelength (nm)", "Raman shift (cm-1)")
 
 
 class BandTable(ttk.Frame):
@@ -54,7 +62,7 @@ class BandTable(ttk.Frame):
         fw = tk.StringVar(value=f'{b["fwhm_nm"]:.2f}')
         ws = [ttk.Label(self, text=str(i + 1)),
               ttk.Checkbutton(self, variable=use),
-              ttk.Combobox(self, textvariable=kind, values=["rayleigh", "raman"], width=8,
+              ttk.Combobox(self, textvariable=kind, values=list(KINDS), width=10,
                            state="readonly"),
               ttk.Entry(self, textvariable=cen, width=10, font=FIXED_FONT),
               ttk.Entry(self, textvariable=fw, width=8, font=FIXED_FONT)]
@@ -157,6 +165,16 @@ class ScatterDialog(_FitDialog):
         ttk.Checkbutton(fr, text="Flat-top shape (not Gaussian)",
                         variable=self.var_free_shape).pack(side="left", padx=(10, 0))
         fr = ttk.Frame(g); fr.pack(fill="x", pady=1)
+        ttk.Label(fr, text="Line shape:", width=24).pack(side="left")
+        self.var_line = tk.StringVar(value=LINES[0])
+        ttk.Combobox(fr, textvariable=self.var_line, values=LINES, width=22,
+                     state="readonly").pack(side="left", padx=(4, 0))
+        fr = ttk.Frame(g); fr.pack(fill="x", pady=1)
+        ttk.Label(fr, text="Weighting:", width=24).pack(side="left")
+        self.var_weight = tk.StringVar(value=WEIGHTS[0])
+        ttk.Combobox(fr, textvariable=self.var_weight, values=WEIGHTS, width=22,
+                     state="readonly").pack(side="left", padx=(4, 0))
+        fr = ttk.Frame(g); fr.pack(fill="x", pady=1)
         ttk.Label(fr, text="Time profile:", width=24).pack(side="left")
         self.var_prof = tk.StringVar(value=PROFILES[0] if m.irf is not None else PROFILES[1])
         ttk.Combobox(fr, textvariable=self.var_prof, values=PROFILES, width=14,
@@ -229,6 +247,12 @@ class ScatterDialog(_FitDialog):
 
         right = group(outer, "Results", padding=6)
         right.pack(side="left", fill="both", expand=True, padx=(8, 0))
+        fr = ttk.Frame(right); fr.pack(fill="x")
+        ttk.Label(fr, text="Spectrum axis:").pack(side="left")
+        self.var_axis = tk.StringVar(value=AXES[0])
+        cb = ttk.Combobox(fr, textvariable=self.var_axis, values=AXES, width=18, state="readonly")
+        cb.pack(side="left", padx=(4, 0))
+        cb.bind("<<ComboboxSelected>>", lambda e: self._redraw_spec())
         self.fig = Figure(figsize=(11, 8), dpi=100, facecolor=PANEL)
         gs = GridSpec(2, 3, figure=self.fig, left=0.07, right=0.97, top=0.95, bottom=0.07,
                       hspace=0.35, wspace=0.28)
@@ -326,9 +350,9 @@ class ScatterDialog(_FitDialog):
             messagebox.showwarning("Invalid input", str(exc_), parent=self.win)
             return
         edges = m.t_edges_record()[i0:i1 + 1]
-        bands = detect_bands(self._data()[:, i0:i1], m.wls, edges, peak, fw,
-                             n_max=int(self.var_ndet.get()), excitation_nm=exc,
-                             max_fwhm_nm=maxfw)
+        D = self._data()[:, i0:i1]
+        bands = detect_bands(D, m.wls, edges, peak, fw, n_max=int(self.var_ndet.get()),
+                             excitation_nm=exc, max_fwhm_nm=maxfw)
         if not bands:
             messagebox.showinfo("No bands", "No narrow band that lasts only as long as the "
                                 "pulse was found in the fit range.", parent=self.win)
@@ -336,6 +360,7 @@ class ScatterDialog(_FitDialog):
         self.table.set_bands(bands)
         self.var_ctol.set("5")
         self.var_fix_fw.set(False)
+        self.var_line.set(LINES[0])
         self.var_status.set(f"{len(bands)} band(s) detected - check them, then Run fit.")
 
     def _load_entry(self):
@@ -350,6 +375,8 @@ class ScatterDialog(_FitDialog):
         except ValueError as exc_:
             messagebox.showwarning("Invalid input", str(exc_), parent=self.win)
             return
+        has_lines = any(b.get("line_y") for b in entry["bands"])
+        self.var_line.set(LINES[1] if has_lines else LINES[0])
         bands = bands_from_entry(entry, peak, fw, exc, wtol, wl_offset=self.model.wl_offset)
         self.table.set_bands(bands)
         # a stored solvent: its lines are known, but a repeat measurement can
@@ -413,6 +440,14 @@ class ScatterDialog(_FitDialog):
                                        "IRF curve (First curve is IRF). Use Gaussian.",
                                        parent=self.win)
                 return
+        if self.var_line.get() == LINES[0]:
+            for b in bands:
+                b.pop("line_dx", None); b.pop("line_y", None)
+        elif not any(b.get("line_y") for b in bands):
+            messagebox.showwarning("No measured line shape", "These bands have no measured line "
+                                   "shape: load a solvent from the database (saved with this "
+                                   "version), or choose Gaussian.", parent=self.win)
+            return
         for b in bands:
             b.setdefault("t_ps", peak)
             b.setdefault("width_ps", fw)
@@ -422,7 +457,8 @@ class ScatterDialog(_FitDialog):
         params = dict(taus=taus, has_inf=self.var_inf.get(), fix_fwhm=self.var_fix_fw.get(),
                       fix_shape=not self.var_free_shape.get(), center_tol_nm=ctol,
                       max_fwhm_nm=maxfw, width_tol=wtol, t_shift_ps=tshift,
-                      excitation_nm=exc, tau_min_ps=taumin, profile=profile)
+                      excitation_nm=exc, tau_min_ps=taumin, profile=profile,
+                      weighting="poisson" if self.var_weight.get() == WEIGHTS[1] else None)
         record = {"_rev": m.rev, "_t0": m.t0, "_wls": m.wls.copy(), "_wl_offset": m.wl_offset,
                   "_times": m.times[i0:i1].copy(), "_D": D,
                   "_shape": "irf" if profile is not None else "gaussian",
@@ -476,7 +512,19 @@ class ScatterDialog(_FitDialog):
         if res["taus"] or res["has_inf"]:
             lines.append("emission τ (ps): " + ", ".join(f"{t:.4g}" for t in res["taus"])
                          + (" + ∞" if res["has_inf"] else ""))
-        lines.append(f"RMS residual: {res['rms']:.4g} counts")
+        lines.append(f"RMS residual: {res['rms']:.4g} counts"
+                     + (f"; weighted chi2 per cell {res['chi2']:.3g}" if res.get("chi2") is not None else ""))
+        lines.append("removal (band ±max(8 nm, 1.5 FWHM), IRF peak ±3 FWHM):")
+        lines.append(f"{'#':>2} {'removed':>8} {'noise allows':>12} {'dip below 0':>11}")
+        for i, q in enumerate(res["quality"]):
+            if q is None:
+                lines.append(f"{i + 1:>2} {'-':>8}")
+            else:
+                lines.append(f"{i + 1:>2} {100 * q['removed']:7.1f}% {100 * (1 - q['noise_floor']):11.0f}%"
+                             f" {100 * q['undershoot']:10.1f}%")
+        lines.append(f"line shape: {'measured' if any(b.get('line_y') for b in res['bands']) else 'Gaussian'}"
+                     f"; weighting: {res['weighting']}")
+        lines += self._classification(res)
         for w in res["warnings"]:
             lines.append("! " + w)
         self.txt.delete("1.0", "end")
@@ -499,22 +547,7 @@ class ScatterDialog(_FitDialog):
             ax.set_title(title, fontsize=9)
             ax.set_xlabel("Wavelength (nm)", fontsize=8)
         self.ax_data.set_ylabel("Time (ps)", fontsize=8)
-        # the spectrum over the pulse
-        peak = res["irf_peak_ps"] - res["_t0"]
-        fw = res["irf_fwhm_ps"]
-        pr = np.abs(t - peak) <= 1.5 * fw
-        if not pr.any():
-            pr[np.argmin(np.abs(t - peak))] = True
-        ax = self.ax_spec
-        ax.clear(); _style_analysis_ax(ax)
-        ax.plot(wls, np.nansum(D[:, pr], 1), color=INK_FAINT, lw=1.2, label="data")
-        ax.plot(wls, np.nansum(S[:, pr], 1), color=PIN, lw=1.2, label="scatter")
-        ax.plot(wls, np.nansum(C[:, pr], 1), color=ACCENT, lw=1.2, label="data - scatter")
-        ax.axhline(0, color=LINE, lw=0.8)
-        ax.set_yscale("symlog", linthresh=max(1.0, vmax * 1e-3))
-        ax.set_title(f"spectrum over the pulse (IRF peak ± {1.5 * fw:.0f} ps)", fontsize=9)
-        ax.set_xlabel("Wavelength (nm)", fontsize=8)
-        ink_legend(ax.legend(fontsize=8, facecolor=BG, edgecolor=LINE), INK)
+        self._draw_spec(res, vmax)
         # the decay at the strongest band
         ax = self.ax_kin
         ax.clear(); _style_analysis_ax(ax)
@@ -532,6 +565,101 @@ class ScatterDialog(_FitDialog):
         self.toolbar.forget_history()
         self.canvas.draw_idle()
 
+    # -- labels ------------------------------------------------------------
+    def _shift_ref(self, res):
+        """Where Raman shifts count from: the strongest fitted Rayleigh band,
+        else the excitation."""
+        ray = [b for b in res["bands"] if b.get("kind") == "rayleigh" and b["amp"] > 0]
+        if ray:
+            return max(ray, key=lambda b: b["amp"])["center_nm"]
+        return res.get("excitation_nm")
+
+    def _classification(self, res):
+        """Report lines: each band's kind, Raman shift, the solvent's listed
+        lines it covers, and what the database's other excitations say."""
+        ref = self._shift_ref(res)
+        out = []
+        if not ref:
+            out.append("labels: enter the excitation to name the bands by their shift.")
+            return out
+        solvent = self.var_solvent.get().strip()
+        offset = res.get("_wl_offset", 0.0)
+        entry = {"excitation_nm": ref, "shift_ref_nm": ref, "wl_offset": offset,
+                 "bands": [dict(b) for b in res["bands"] if b["amp"] > 0]}
+        others = [e for e in self.db.entries
+                  if solvent and e["solvent"].strip().lower() == solvent.lower()]
+        checks = dict(zip((id(b) for b in entry["bands"]), excitation_check(entry, others)))
+        out.append(f"labels (shift from {ref:.1f} nm"
+                   + (f"; checked against {len(others)} database entr{'y' if len(others) == 1 else 'ies'}"
+                      f" of {solvent}" if others else "") + "):")
+        for i, b in enumerate(entry["bands"]):
+            shift = raman_shift_cm1(ref, b["center_nm"])
+            text = f"{i + 1:>2} {b['center_nm']:7.1f} nm  {b.get('kind', ''):10} {shift:7.0f} cm-1"
+            if b.get("kind") == "raman" and solvent:
+                tol = 0.5 * band_width_cm1(b["center_nm"], b["fwhm_nm"]) + 50.0
+                hits = known_raman_lines(solvent, shift, tol)
+                if hits:
+                    text += "  covers " + ", ".join(f"{s:g} ({n})" for s, n in hits)
+            c = checks.get(id(b))
+            if c is not None:
+                if c["kind"] is None:
+                    text += f"  excitations disagree ({c['votes']['raman']} Raman / " \
+                            f"{c['votes']['instrument']} instrument of {c['of']})"
+                else:
+                    word = "same shift" if c["kind"] == "raman" else "same distance from the laser"
+                    text += f"  {word} at {c['of']} other excitation(s) -> {c['kind']}"
+                    if c["kind"] != b.get("kind"):
+                        text += "  (! labelled otherwise)"
+            out.append(text)
+        return out
+
+    def _redraw_spec(self):
+        res = self._last
+        if res is None:
+            return
+        D = res["_D"]
+        finite = np.isfinite(D)
+        vmax = float(np.nanmax(np.abs(D[finite]))) if finite.any() else 1.0
+        self._draw_spec(res, vmax)
+        self.canvas.draw_idle()
+
+    def _draw_spec(self, res, vmax):
+        """The spectrum over the pulse, on wavelength or Raman shift, with
+        each band's label."""
+        D, S = res["_D"], res["S"]
+        C = D - S
+        wls, t = res["_wls"], res["_times"]
+        peak = res["irf_peak_ps"] - res["_t0"]
+        fw = res["irf_fwhm_ps"]
+        pr = np.abs(t - peak) <= 1.5 * fw
+        if not pr.any():
+            pr[np.argmin(np.abs(t - peak))] = True
+        ref = self._shift_ref(res)
+        shift_axis = self.var_axis.get() == AXES[1] and bool(ref)
+        x = raman_shift_cm1(ref, wls) if shift_axis else wls
+        ax = self.ax_spec
+        ax.clear(); _style_analysis_ax(ax)
+        ax.plot(x, np.nansum(D[:, pr], 1), color=INK_FAINT, lw=1.2, label="data")
+        ax.plot(x, np.nansum(S[:, pr], 1), color=PIN, lw=1.2, label="scatter")
+        ax.plot(x, np.nansum(C[:, pr], 1), color=ACCENT, lw=1.2, label="data - scatter")
+        ax.axhline(0, color=LINE, lw=0.8)
+        ax.set_yscale("symlog", linthresh=max(1.0, vmax * 1e-3))
+        top = ax.get_ylim()[1]
+        names = {"rayleigh": "Rayleigh", "raman": "Raman", "instrument": "instrument"}
+        for b in res["bands"]:
+            if b["amp"] <= 0:
+                continue
+            xb = raman_shift_cm1(ref, b["center_nm"]) if shift_axis else b["center_nm"]
+            ax.axvline(xb, color=LINE, lw=0.8, ls=":")
+            label = names.get(b.get("kind"), b.get("kind", ""))
+            if ref and b.get("kind") != "rayleigh":
+                label += f"\n{raman_shift_cm1(ref, b['center_nm']):.0f} cm-1"
+            ax.text(xb, top, label, fontsize=7.5, color=INK_DIM, ha="center", va="top")
+        ax.set_title(f"spectrum over the pulse (IRF peak ± {1.5 * fw:.0f} ps)", fontsize=9)
+        ax.set_xlabel(f"Raman shift from {ref:.1f} nm (cm-1)" if shift_axis else "Wavelength (nm)",
+                      fontsize=8)
+        ink_legend(ax.legend(fontsize=8, facecolor=BG, edgecolor=LINE, loc="lower left"), INK)
+
     # -- remove / database ------------------------------------------------
     def _apply(self):
         res, m = self._last, self.model
@@ -539,7 +667,8 @@ class ScatterDialog(_FitDialog):
             return
         # the bands are kept in nm and ps of the record, not in bins: a later
         # BIN, crop, offset or background change rebuilds them on the new grid
-        m.set_scatter([b for b in res["bands"] if b["amp"] > 0], res["_shape"])
+        m.set_scatter([{k: v for k, v in b.items() if not k.startswith("measured_")}
+                       for b in res["bands"] if b["amp"] > 0], res["_shape"])
         m.scatter_sub = bool(m.scatter)
         m.subtract_background()
         res["_rev"] = m.rev                  # the removal is of this result: not stale
