@@ -63,7 +63,7 @@ The steps:
 
 1. [Open a file and set up the main window](#1-open-a-file-and-set-up-the-main-window)
 2. [Crop: cut the range](#2-crop-cut-the-range)
-3. [Crop: subtract the solvent](#3-crop-subtract-the-solvent)
+3. [Subtract solvent: take the solvent away](#3-subtract-solvent-take-the-solvent-away)
 4. [Mask: hide the remaining scatter](#4-mask-hide-the-remaining-scatter)
 5. [Kinetics: fit the decay at one wavelength](#5-kinetics-fit-the-decay-at-one-wavelength)
 6. [Global analysis: fit the whole map](#6-global-analysis-fit-the-whole-map)
@@ -103,22 +103,36 @@ The example drops 300–380 nm, where there is no fluorescence, and everything a
 
 The lower panel of this picture shows only the sample's steady state so far; the large peak at 400 nm is laser scatter.
 
-### 3. Crop: subtract the solvent
+### 3. Subtract solvent: take the solvent away
 
-In the same Crop window, load the measurement of the pure solvent and subtract it.
+Subtract the measurement of the pure solvent from the sample. Solvent measurements live in the `data_base\solvent` folder of the program folder.
 
-![Crop window: solvent subtraction](docs/images/03_crop_solvent.png)
+**Solvent database.** `data_base\solvent` holds the solvent measurements as `.phu` files, each with an `.npz` of the same name (the time-axis and wavelength-axis FFT of that measurement, real and imaginary parts). Name the files `solvent_exEXCITATIONnm` (for example `toluene_ex405nm.phu`). Open a solvent measurement and press **Save solvent** in the **Display** group: after asking for a name (the file name by default) the program keeps it in memory for this run, copies the `.phu` into the folder and writes the `.npz`. A `.phu` you put into the folder by hand is used too; its `.npz` is made the first time it is used. The `data_base` folder holds measurement data, so git leaves it out (`.gitignore`). The band database of the Scatter window, `solvent_scatter_db.json`, also goes in this folder.
 
-1. **Load solvent...** in the **Solvent** group opens the solvent's `.phu`. It has to be measured on the same wavelength / time grid as the sample: it is subtracted bin for bin, so a different grid (number of curves, wavelengths, time resolution, number of bins) is refused with the reason, while a different acquisition time only gives a warning. A loaded solvent always starts at scale 1. **Clear**, left of the file name, drops the loaded solvent.
-2. **Solvent scale:** the factor the solvent is multiplied by. The slider covers 0–2; larger values can be typed into the box. Adjust it until the scatter and Raman peaks are gone. The example uses 0.2.
-3. The lower panel previews the result. The faint lines are the steady state (sum over all delays) of the **sample**, the **s x solvent** (solvent times the scale) and the **subtracted** result; the bold lines are the same three at a single delay (the last one is labelled **difference**). Moving the mouse over the map moves that delay; a double-click pins it (the picture is pinned at the delay of the strongest scatter). The bottom line of the window shows the share of bins that went below 0. Negative values after the subtraction are kept as they are, not cut to 0.
-4. **Apply** hands the range and the solvent subtraction to the main window. **Reset (full)** sets the range back to the whole record and applies that to the main window at once; it leaves the solvent alone. **Close** closes the window.
+**The Solvent group of the main window** has two parts, one above the other: **Subtract solvent** on top subtracts the solvent, and **Remove scatter** below subtracts the scatter fitted in the Scatter window.
 
-The main window after Apply:
+1. When a sample is opened, the program looks in `data_base\solvent` for measurements on the same grid as the sample (number of curves, wavelengths, number of bins, time resolution) and with the same excitation wavelength in the file name, and lists them. A solvent named in the sample's file name (for example `naphophen_toluene_ex405nm` → toluene) comes first. If there is at least one, the **Subtract solvent** check box can be ticked; it is left unticked. Ticking it subtracts the solvent picked in the list.
+2. A solvent measurement kept somewhere else is opened with **Load file...** left of the check box. It goes into the list as `(file)` and is used in place of the database solvent, and the check box is unticked (tick it after fitting it in the window below). A different grid is refused with the reason; a different acquisition time only gives a warning.
+
+**The Subtract solvent window.** **Subtract solvent...** in the top row (or the same button in the Crop window) opens a separate window. The solvent measurement may sit slightly off the sample in wavelength and time and differ in size, so this window lets you change three numbers and see the result at once.
+
+![Subtract solvent window](docs/images/03_subtract_solvent.png)
+
+1. The **Move and scale the solvent** group: **Wavelength shift (nm):** (how far to move the solvent to the red), **Time shift (ps):** (how far to delay it) and **Scale:** (the factor it is multiplied by). Changing the slider (wavelength ±10 nm, time ±300 ps, scale 0–2) or the box (other values allowed) redraws at once. The shift uses the Fourier phase, so fractions of a bin or of the curve spacing work.
+2. **Fit all** fits the three numbers by least squares, **Fit scale** only the scale. It looks only at the curves where the solvent is strong, around the pulse (−2 ns to +6 ns), so the sample's emission there also pulls on it: use it as a starting point and correct it by eye. In the example Fit all gave −0.06 nm, −11.9 ps, 0.195. **Reset** goes back to 0, 0, 1 and **Back to applied** to the values applied in the main window.
+3. The top row shows TRES maps of the **Sample**, the moved and scaled **Solvent**, and the **Result** (= sample − solvent). All three have the background-window mean subtracted, as in the main window, and share the colour range of the sample.
+4. The middle row shows the FFT of the same three. With **FFT axis:** `time` it is the time-axis FFT of each curve (wavelength across, frequency in GHz up, to 20 GHz); with `wavelength` it is the wavelength-axis FFT at each delay (k across, time up). With **FFT result:** `Complex difference` the result's FFT is the magnitude of FFT(sample) − FFT(solvent) as complex numbers, which equals the FFT of the result subtracted in the time domain (the FFT is linear). `Amplitude difference` subtracts the magnitudes, abs(F(sample)) − abs(F(solvent)); it is a view only and cannot be turned back into data.
+5. The bottom row shows the decay at the cursor wavelength, the spectrum at the cursor delay and the FFT section at the cursor frequency (or k), each with three lines: sample (black), solvent (orange), result (blue). Clicking a map moves the cursor. The cursor starts where the solvent is strongest.
+6. Bottom left: the share of result bins below 0, and the RMS left where the solvent is strong (relative to the solvent's RMS; lower means better subtracted).
+7. **Apply** applies the three numbers to the main window and turns the subtraction on. **Close** without Apply leaves the main window as it was.
+
+The **Solvent** row of the Crop window shows the name, scale and shift of the solvent in use, and the Crop preview (the **sample**, **s x solvent** and **subtracted** lines and the bold lines at one delay) shows that solvent subtracted. Apply in the Crop window only changes the range and leaves the solvent alone.
+
+The main window after Apply in the Subtract solvent window (the picture shows the 1.8 window; the Solvent group now has two parts):
 
 ![Main window with the solvent subtracted](docs/images/04_main_solvent.png)
 
-1. **Subtract solvent** is now on, with the scale, the solvent file name and the share of bins below 0 under it. Unticking it shows the data before the subtraction for comparison (the solvent is kept). The share is as high as 35 % because the noise of the signal-free time before the pulse scatters around zero.
+1. **Subtract solvent** is now on, with the scale, the shift (if any), the solvent file name and the share of bins below 0 under it. Unticking it shows the data before the subtraction for comparison (the solvent is kept). The share is as high as 35 % because the noise of the signal-free time before the pulse scatters around zero.
 2. Check that the background window lies inside the kept range: the window in the orange info line should be the one in the **BG window:** boxes (rounded out to whole time bins).
 3. The Raman peak around 455 nm has nearly gone from the map and the steady-state spectrum. Around 400 nm a remnant of the scatter is left (the up-and-down spike in the steady state); the next step hides it.
 
@@ -176,7 +190,7 @@ The example fits with three components: RMS 36.94, τ 37.42, 315.72 and 5890 ps.
 
 The export buttons are at the right of the top row. **Export TRES CSV**, **Export pins CSV** (blue) and the analysis windows' **Export results** each write CSV files and stage them for the Origin project; **Export OPJU...** (orange) builds a new `.opju` from what is staged. They replace **Export data...** and its CSV / .opju ticks of 1.7.
 
-**Pin: pinned decays.** In the row under the figure, **λ:** is the centre wavelength of the decay and **Band width:** the width (nm) it is averaged over. A click on the map puts its wavelength into λ:; the map position is approximate, so correct it in the box. The curves exist only on the spectrograph's grid (e.g. even wavelengths 2 nm apart after the −50 nm offset), so what is averaged is the curves inside λ ± width/2: 10 nm at 550 nm takes the 5 curves 546–554 nm (545 and 555 nm are not measured), at 425 nm the 6 curves 420–430 nm. The orange text beside the boxes says which; the map shades that band and marks each pin with a triangle on its top edge. A band too narrow to hold a curve takes the nearest one; masked curves are left out. **Pin** adds the decay to the Decay panel with its label (`550 nm (BW 10)`); **All of pin removed** clears them. While a solvent is loaded (Crop window) its decay over the same band (scaled, background subtracted, grey) is always shown and exported and is not removed.
+**Pin: pinned decays.** In the row under the figure, **λ:** is the centre wavelength of the decay and **Band width:** the width (nm) it is averaged over. A click on the map puts its wavelength into λ:; the map position is approximate, so correct it in the box. The curves exist only on the spectrograph's grid (e.g. even wavelengths 2 nm apart after the −50 nm offset), so what is averaged is the curves inside λ ± width/2: 10 nm at 550 nm takes the 5 curves 546–554 nm (545 and 555 nm are not measured), at 425 nm the 6 curves 420–430 nm. The orange text beside the boxes says which; the map shades that band and marks each pin with a triangle on its top edge. A band too narrow to hold a curve takes the nearest one; masked curves are left out. **Pin** adds the decay to the Decay panel with its label (`550 nm (BW 10)`); **All of pin removed** clears them. While a solvent is loaded (Solvent group) its decay over the same band (scaled, background subtracted, grey) is always shown and exported and is not removed.
 
 | Button | Files | Content | opju sheet |
 |---|---|---|---|
@@ -216,7 +230,7 @@ The save dialogs open in the folder of the file opened with **Open file**. Every
 Since 1.6 both fits allow τ from a tenth of a time bin to 100 times the fit range. A component at the lower limit is an IRF-shaped component much faster than the IRF (scatter and the like); only its amplitude × τ means something. If scatter is the cause, subtract the solvent or mask that wavelength and fit again.
 
 **How do I choose the solvent scale?**
-In the lower panel of the Crop window, adjust **Solvent scale:** until the scatter (around the excitation wavelength) and the Raman peaks are flat in the subtracted line. The value can be far from 1 (0.2 in this example): a different acquisition time or laser power changes it by that ratio, and a sample solution that absorbs light also weakens the solvent's scatter and Raman signal. Subtracting too much takes that wavelength below 0 and raises the "bins below 0" share at the bottom of the window. That share also counts noise where there is no signal, so it need not reach 0.
+In the Subtract solvent window, get a starting point with **Fit scale** (or **Fit all**), then adjust **Scale** until the scatter (around the excitation wavelength) and the Raman peaks are flat in the Result map and the result lines of the bottom row. The value can be far from 1 (0.2 in this example): a different acquisition time or laser power changes it by that ratio, and a sample solution that absorbs light also weakens the solvent's scatter and Raman signal. Subtracting too much takes that wavelength below 0 and raises the share of bins below 0 at the bottom left of the window. That share also counts noise where there is no signal, so it need not reach 0.
 
 **Loading the solvent gives "Solvent does not match the sample".**
 The solvent is subtracted bin for bin, so the number of curves, the wavelengths, the time resolution and the number of bins must match the sample. Use a measurement taken with the same settings.
@@ -225,7 +239,7 @@ The solvent is subtracted bin for bin, so the number of curves, the wavelengths,
 A damaged `.phu`, or one whose curves differ in time resolution or number of bins, is refused with the reason. A OneDrive file that is "online only" has to be downloaded by Windows first; "Reading …" is shown meanwhile.
 
 **Opening a new file closed the Crop, Mask, Kinetics and Global-analysis windows.**
-Those windows belong to the data of the file that was open, so a new file closes them. Export fit results you want to keep before opening another file. The solvent, too, has to be loaded again for the new file.
+Those windows belong to the data of the file that was open, so a new file closes them. Export fit results you want to keep before opening another file. A solvent opened with Load file... has to be loaded again for the new file (solvents in `data_base\solvent` that fit the new file are listed again).
 
 **The same file gives other values than in 1.6.**
 The default background window changed: 1.6 used the first 100 ps of the record, 1.7 uses 0–10,000 ps and stops before the pulse: at three IRF widths (FWHM, at least one time bin) before the IRF peak, if that comes before 10,000 ps. Without an IRF the window stays 0–10,000 ps, so check it on such files. The background, and so the map and the fit results, can differ. Typing the old window (0–100 ps of record time) into **BG window:** reproduces 1.6; with t0 at IRF peak on, subtract t0 from both numbers. See [CHANGELOG.md](CHANGELOG.md).

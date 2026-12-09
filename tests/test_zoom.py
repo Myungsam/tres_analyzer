@@ -477,9 +477,17 @@ chk_auto.invoke()
 d._fit_view()
 
 # with a solvent: the fixed scale stays, the automatic one follows the subtraction
-next_open["path"] = "SOLV"
-widget("Load solvent...", ttk.Button).invoke()
-pump(0.3)
+def crop_solvent(phu, scale):
+    """1.9: the solvent is the main window's; the Crop window previews with it."""
+    m = app.model
+    m.set_solvent(phu, "file")
+    m.solvent_scale = scale
+    m.rebuild()
+    d.model_changed()
+    pump(0.3)
+
+
+crop_solvent(fake_read("SOLV"), 1.0)
 check("solvent loaded: fixed colour maximum unchanged", d._base_im.norm.vmax == vmax_of(d._vmax0)
       and d._solvent is not None)
 chk_auto.invoke()
@@ -487,9 +495,7 @@ scroll(wl_mid, 0.3 * T_HI, +2)
 a = d._base_im.norm.vmax
 check("Auto on with a solvent: maximum of the subtracted map in view",
       a == vmax_of(view_max_ref()))
-d.var_scale.set("0.4")
-d._on_scale_entry()
-pump(0.3)
+crop_solvent(app.model.solvent, 0.4)
 b = d._base_im.norm.vmax
 check("... and it follows a change of the solvent scale", b == vmax_of(view_max_ref()) and b != a,
       f"{a} -> {b}")
@@ -505,8 +511,7 @@ for fill, what in ((0.0, "0"), (-5.0, "negative"), (np.nan, "NaN")):
           and sorted(t.__name__ for t, _, _ in seen) == ["LogNorm", "Normalize"]
           and all(np.isfinite(hi) and hi > lo for _, lo, hi in seen), str(seen))
 chk_auto.invoke()
-widget("Clear", ttk.Button).invoke()
-pump(0.3)
+crop_solvent(None, 1.0)
 if not d.var_zlog.get():
     chk_log.invoke()
 d._fit_view()

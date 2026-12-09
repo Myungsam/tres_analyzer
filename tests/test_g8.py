@@ -102,20 +102,22 @@ if section("C-5"):
     solvent = dict(m.phu)
     solvent["counts"] = (m.phu["counts"] * 0.3).astype(m.phu["counts"].dtype)
     solvent["path"] = os.path.join(TMP, "solvent.phu")
-    app.open_crop(); pump(0.4)
-    c = app._crop_win
-    c._solvent = solvent; c._sync_solvent_controls(); c._set_scale(0.5); c._update_overlay(); pump(0.2)
-    c._apply(); pump(0.4)
-    check("(a solvent applied from the Crop window is subtracted)", m.solvent_sub and app.var_solv.get())
+    # 1.9: the solvent is loaded in the main window and moved / scaled in the Subtract solvent
+    # window; the Crop window only previews the crop with it and its Apply leaves it as it is
+    m.set_solvent(solvent, "file")
+    app.open_solvent(); pump(0.4)
+    sw = app._solvent_win
+    sw._vars["scale"].set("0.5"); sw._on_entry("scale"); sw.apply(); pump(0.4)
+    check("(a solvent applied from the Subtract solvent window is subtracted)",
+          m.solvent_sub and app.var_solv.get())
     total_on = float(np.nansum(m.E))
     app.var_solv.set(False); app.apply_params(); pump(0.4)
     total_off = float(np.nansum(m.E))
     check("(switched off in the main window: the sum of the map goes up again)",
           not m.solvent_sub and total_off > 1.05 * total_on, f"{total_on:.4g} {total_off:.4g}")
-    c._on_close(); pump(0.2)
     app.open_crop(); pump(0.4)
     c = app._crop_win
-    check("reopened, the Crop window says that the subtraction is off",
+    check("the Crop window says that the subtraction is off",
           "off in the main window" in c.var_info.get(), c.var_info.get())
     c.var_t_hi.set("15000"); c._update_overlay(); pump(0.2)
     c._apply(); pump(0.4)
@@ -127,16 +129,11 @@ if section("C-5"):
           app.var_solvinfo.get())
     c._reset(); pump(0.3)
     check("Reset (full) leaves it off as well", not m.solvent_sub)
-    c._set_scale(0.8); c._update_overlay(); pump(0.2)
-    check("with the scale changed here the note is gone (it is a new subtraction to apply)",
-          "off in the main window" not in c.var_info.get() and "of bins" in c.var_info.get(), c.var_info.get())
-    c._apply(); pump(0.4)
-    check("Apply after changing the scale here: the subtraction is on, with the new scale",
+    sw._vars["scale"].set("0.8"); sw._on_entry("scale"); sw.apply(); pump(0.4)
+    check("Apply in the Subtract solvent window: the subtraction is on, with the new scale",
           m.solvent_sub and app.var_solv.get() and m.solvent_scale == 0.8, f"{m.solvent_sub} {m.solvent_scale}")
     c._apply(); pump(0.3)
-    check("Apply again with it on: stays on", m.solvent_sub)
-    c._clear_solvent(); c._apply(); pump(0.3)
-    check("Clear + Apply: no solvent, nothing subtracted", m.solvent is None and not m.solvent_sub)
+    check("Crop Apply with it on: stays on", m.solvent_sub)
     check("no error box", not [b for b in boxes if b[0] == "showerror"], str(boxes))
     top.destroy()
 

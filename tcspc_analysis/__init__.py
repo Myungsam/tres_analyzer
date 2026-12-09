@@ -41,23 +41,16 @@ stored in the file - so pressing the button twice does not shift twice. The
 box starts at -50 nm (the usual calibration for this setup); type 0 for the
 raw wavelengths in the file.
 
-Two preprocessing tools have a button in the top row, each its own pop-up:
+The preprocessing tools have a button in the top row, each its own pop-up:
     Crop    keep only a rectangular (wavelength, time) window. The whole map is
             drawn once as a preview; drag two corners or type the bounds and the
             kept box updates live. Apply re-slices the pristine file, so the
             crop can be widened again (or Reset to full) without reloading. Its
             upper time edge is the same value as the main "Time end:" box.
-            The same window subtracts a solvent: "Load solvent..." takes a
-            pure-solvent .phu measured on the same grid (same curves,
-            wavelengths, resolution and bin count - anything else is refused),
-            and "Solvent scale:" (slider 0-2, or type a larger value) sets how much of it
-            is taken off, bin for bin: sample - scale x solvent. The heatmap and
-            the steady-state panel under it (sample, scaled solvent, subtracted)
-            follow the scale as a preview; Apply hands it to the main window,
-            where the "Subtract solvent" checkbox switches it on and off. What
-            the subtraction leaves below zero is kept (it is noise around 0;
-            the colour scale shows it as 0) and the share of such bins is
-            shown. Opening another sample drops the solvent.
+            The heatmap and the steady-state panel under it (sample, scaled
+            solvent, subtracted) show the crop with the main window's solvent
+            (sample - scale x solvent, below); "Subtract solvent..." opens the
+            window that sets it.
             Moving the pointer over the heatmap draws the spectrum of that one
             time bin in bold over the (faded) steady-state lines, on the
             right-hand scale: sample, scaled solvent and their difference, in
@@ -70,6 +63,23 @@ Two preprocessing tools have a button in the top row, each its own pop-up:
             takes the colour range from the part in view instead of the whole
             map. These only change the picture, not the crop, and are
             forgotten when the window closes.
+    Subtract solvent  a pure-solvent .phu measured on the same grid (same
+            curves, wavelengths, resolution and bin count - anything else is
+            refused) is taken off bin for bin: sample - scale x solvent, the
+            solvent first moved along the wavelength and time axes. The records
+            in data_base/solvent that fit the file (grid and the excitation in
+            the name, "toluene_ex405nm") are offered in the Solvent group, whose
+            "Subtract solvent" checkbox switches it on and off; "Load file..."
+            beside it takes one from elsewhere (and switches it off). "Save
+            solvent" (Display group) keeps the file on show as such a record,
+            with its time- and wavelength-axis FFTs. The window shows sample,
+            moved and scaled solvent and the result as TRES maps and as their
+            FFTs, and redraws them as the wavelength shift, time shift and
+            scale are turned (Fit all / Fit scale give a place to start); Apply
+            hands them to the main window. What the subtraction leaves below
+            zero is kept (it is noise around 0; the colour scale shows it as 0)
+            and the share of such bins is shown. Opening another sample drops
+            the solvent.
     Mask λ  set one or more wavelength bands to NaN so they drop out of the map,
             the summed spectra and the fits, shown as a hatched gap. Click the
             preview to pick From / To, Add region, and Remove / Clear from the

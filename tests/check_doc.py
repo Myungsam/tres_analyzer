@@ -7,7 +7,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PKG = os.path.join(ROOT, "tcspc_analysis")
-doc = io.open(ROOT + r"\ARCHITECTURE.md", encoding="utf-8").read().replace("\r\n", "\n")
+doc = io.open(os.path.join(ROOT, "ARCHITECTURE.md"), encoding="utf-8").read().replace("\r\n", "\n")
 files = sorted(os.path.relpath(os.path.join(d, f), PKG).replace("\\", "/")
                for d, _, fs in os.walk(PKG) for f in fs if f.endswith(".py"))
 text = {f: io.open(os.path.join(PKG, f), encoding="utf-8").read() for f in files}
@@ -137,7 +137,7 @@ check("tables have consistent column counts", not tbl_bad, str(tbl_bad))
 # 7) the package docstring describes the features and how to start the program
 head = ast.get_docstring(ast.parse(text["__init__.py"]), clean=False)
 check("package docstring mentions the solvent subtraction",
-      "Load solvent..." in head and "sample - scale x solvent" in head)
+      "Load file..." in head and "sample - scale x solvent" in head and "Save" in head)
 check("package docstring gives the way to start the package", "python -m tcspc_analysis [file.phu]" in head)
 check("no caveat / improvement sections crept into the doc",
       not [w for w in ["주의점", "한계", "개선", "리팩터", "문제점", "권장"] if w in doc])

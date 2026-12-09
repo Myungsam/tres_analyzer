@@ -124,7 +124,9 @@ class _Export:
                         ", ".join(f"{min(a, b):g}-{max(a, b):g}" for a, b in m.masks)
                         + " nm")
         if m.solvent_active:
-            bits.append(f"solvent subtracted x{m.solvent_scale:g} "
+            moved = (f" moved {m.solvent_dwl_nm:+g} nm {m.solvent_dt_ps:+g} ps"
+                     if m.solvent_moved else "")
+            bits.append(f"solvent subtracted x{m.solvent_scale:g}{moved} "
                         f'({os.path.basename(m.solvent["path"])})')
         if m.scatter_active:
             bits.append("scatter removed at " + ", ".join(

@@ -321,9 +321,13 @@ def crop(wl=None, t=None, solvent=None, scale=0.5):
     c = app._crop_win
     m = app.model
     if solvent is not None:
-        c._solvent = solvent
-        c._sync_solvent_controls()
-        c._set_scale(scale)
+        if hasattr(c, "_set_scale"):            # up to 1.8: the solvent is the Crop window's
+            c._solvent = solvent
+            c._sync_solvent_controls()
+            c._set_scale(scale)
+        else:                                   # 1.9: the main window's
+            m.set_solvent(solvent, "file")
+            m.solvent_scale, m.solvent_sub = scale, True
     if wl:
         c.var_wl_lo.set(f"{m.wls[wl[0]]:g}"); c.var_wl_hi.set(f"{m.wls[wl[1]]:g}")
     if t:

@@ -102,19 +102,19 @@ def run_next(i=0):
     got["root"].after(delay, lambda: run_next(i + 1))
 
 
-@step("crop: load solvent through the native dialog", 2500)
+@step("load solvent through the native dialog (1.9: Load file... in the Solvent group)", 2500)
 def _(app):
-    app.open_crop()
     fill_dialog("Open the solvent measurement", A)
-    app._crop_win._load_solvent()
+    app.load_solvent_file()
 
 
 @step("crop: box + scale + apply")
 def _(app):
+    app.open_crop()
     c = app._crop_win
-    got["solvent"] = c._solvent is not None
+    got["solvent"] = app.model.solvent is not None
     wl = app.model.wls
-    c._set_scale(0.5)
+    app.model.solvent_scale, app.model.solvent_sub = 0.5, True
     c.var_wl_lo.set(f"{wl[3]:g}"); c.var_wl_hi.set(f"{wl[-4]:g}")
     c.var_t_lo.set("1000"); c.var_t_hi.set("20000")
     c._update_overlay(); c._apply()

@@ -282,10 +282,19 @@ check("pointer leaving the canvas keeps a pinned slice",
 double_click(wl_mid, t1)
 
 # ---- 5. with a solvent: three lines, exact relation, unclipped ---------------
-next_open["path"] = "SOLV"
-d._load_solvent()
-d.var_scale.set("0.8"); d._on_scale_entry()
-pump(0.05)
+def crop_solvent(phu, scale):
+    """1.9: the solvent is the main window's (Load file... / data_base, moved and scaled in the
+    Subtract solvent window); the Crop window previews the crop with it."""
+    m = app.model
+    m.set_solvent(phu, "file")
+    m.solvent_scale = scale
+    m.rebuild()
+    app.redraw(full=True)
+    d.model_changed()
+    pump(0.05)
+
+
+crop_solvent(fake_read("SOLV"), 0.8)
 check("steady-state lines keep alpha 0.5 with a solvent",
       [ln.get_alpha() for ln in (d.ln_sample, d.ln_solv, d.ln_sub)] == [0.5, 0.5, 0.5])
 move(wl_mid, t1 + 1)        # same bin -> force a refresh through a different one first
@@ -310,23 +319,20 @@ check("right axis spans the slice and includes zero",
 
 # ---- 6. pinned slice follows the scale ----------------------------------------
 double_click(wl_mid, t1)
-d.var_scale.set("0.3"); d._on_scale_entry()
-pump(0.05)
+crop_solvent(app.model.solvent, 0.3)
 check("pinned slice follows a new scale",
       d._slice_pinned and eq(d.ln_t_solv.get_ydata(), 0.3 * sref)
       and eq(d.ln_t_sub.get_ydata(), ref - 0.3 * sref))
-d.scale.set(1.2)
-pump(0.35)
-check("pinned slice follows the slider (after the debounce)",
+crop_solvent(app.model.solvent, 1.2)
+check("pinned slice follows the scale again",
       eq(d.ln_t_solv.get_ydata(), 1.2 * sref) and eq(d.ln_t_sub.get_ydata(), ref - 1.2 * sref))
-d._clear_solvent()
-pump(0.05)
+crop_solvent(None, 1.0)
 check("clearing the solvent leaves the pinned sample slice only",
       d._slice_pinned and d.ln_t_sample.get_visible() and not d.ln_t_solv.get_visible()
       and not d.ln_t_sub.get_visible() and eq(d.ln_t_sample.get_ydata(), ref))
 
 # ---- 7. preview only: nothing reaches the live model --------------------------
-check("live model, main window and export note untouched by all of the above",
+check("solvent taken away again: live model, main window and export note as before",
       eq(app.model.E, old_E) and app.model.solvent is None
       and app._export_note() == old_note and not app.var_solv.get())
 d._apply()

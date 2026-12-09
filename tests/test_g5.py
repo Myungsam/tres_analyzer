@@ -410,7 +410,7 @@ if section("C-22"):
     kin, glob = texts(app._kinetics_win.win), texts(app._global_win.win)
     # (1.7: labels in normal case with a colon, spec R9; README glossary follows at the release step)
     want = [("main window", main, ["Time end:", "Bin:", "BG window:", "Offset:", "Colormap:", "Apply offset"]),
-            ("Crop", crop, ["Solvent scale:", "Fit view", "Log time"]),
+            ("Crop", crop, ["Subtract solvent...", "Fit view", "Log time"]),
             ("Mask", mask, ["Masked regions"]),
             ("Kinetics", kin, ["Fit setup", "λ (nm):", "± half-width (nm):", "Include τ = ∞ offset",
                                "Stretched-IRF mode:", "Fit range (ps)", "Time scale:", "Run fit",
