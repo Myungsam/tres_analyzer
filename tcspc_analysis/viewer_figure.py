@@ -31,7 +31,7 @@ class _MapFigure:
         Levels; Z min / Z max (the colour range, as dragging on the colour
         bar sets it); Reset zoom, Auto contrast. After TA_Analyzer_rev5's
         map strip."""
-        a, b, z, c = line(g), line(g), line(g), line(g)
+        a, b, z, c, f = line(g), line(g), line(g), line(g), line(g)
         label(a, "Colormap:")
         self.var_cmap = tk.StringVar(value="turbo")
         cb = ttk.Combobox(a, textvariable=self.var_cmap, values=CMAPS, width=9, state="readonly")
@@ -63,6 +63,7 @@ class _MapFigure:
 
         button(c, "Reset zoom", self.reset_view).pack(side="left", padx=(0, p(4)))
         button(c, "Auto contrast", self.reset_contrast).pack(side="left")
+        self._build_fft_controls(f, label, p)      # viewer_fft.py
 
     def _map_style(self):
         """(style, levels) of the Display group."""
@@ -117,6 +118,7 @@ class _MapFigure:
         self.ax_rib = self.fig.add_subplot(gs[1, 1], sharex=self.ax_map)
         self.ax_ss = self.fig.add_subplot(gs[2, 0])
         self.ax_spec = self.fig.add_subplot(gs[2, 1], sharex=self.ax_map)
+        self._build_fft_axes()                      # viewer_fft.py, hidden until asked for
 
         for ax in (self.ax_hist, self.ax_map, self.ax_ss, self.ax_spec, self.ax_rib):
             ax.set_facecolor(BG)
@@ -222,29 +224,43 @@ class _MapFigure:
                     max(max(e.x1 for e in ext) - b.x1, half_w, 0.0),
                     max(b.y0 - min(e.y0 for e in ext), half_h, 0.0),
                     max(max(e.y1 for e in ext) - b.y1, half_h, 0.0))
-        self._over = {name: over(getattr(self, name))
-                      for name in ("ax_hist", "ax_map", "cax", "ax_rib", "ax_ss", "ax_spec")}
+        names = ["ax_hist", "ax_map", "cax", "ax_rib", "ax_ss", "ax_spec"]
+        if self.fft_shown():
+            names += ["ax_fft", "cax_fft", "ax_fsec"]
+        self._over = {name: over(getattr(self, name)) for name in names}
         return self._place_panels()
 
     def _place_panels(self):
         """Put the panels where the labels measured in self._over leave room;
         True when they moved."""
-        fig, o = self.fig, self._over
+        fig = self.fig
         W, H = fig.bbox.width, fig.bbox.height
         if W < 50 or H < 50:
             return False
+        fft = self.fft_shown()
+        zero = (0.0, 0.0, 0.0, 0.0)
+        o = dict.fromkeys(("ax_fft", "cax_fft", "ax_fsec"), zero)
+        o.update(self._over)
         p = self.PAD_PX
         left = max(o["ax_hist"][0], o["ax_ss"][0]) + p
-        right = max(o["cax"][1], o["ax_spec"][1] - self.GAP_CBAR_PX - p, 0.0) + p
-        top = max(o["ax_hist"][3], o["ax_map"][3], o["cax"][3]) + p
-        bottom = max(o["ax_ss"][2], o["ax_spec"][2]) + p
+        if fft:     # the FFT map and its section take the right-hand column
+            right = max(o["cax_fft"][1], o["ax_fsec"][1] - self.GAP_CBAR_PX - p, 0.0) + p
+            gap_f = max(o["cax"][1], o["ax_spec"][1] - self.GAP_CBAR_PX - p, 0.0) \
+                + max(o["ax_fft"][0], o["ax_fsec"][0]) + p
+            gap_fcb = max(self.GAP_CBAR_PX, o["ax_fft"][1] + o["cax_fft"][0] + p)
+        else:
+            right = max(o["cax"][1], o["ax_spec"][1] - self.GAP_CBAR_PX - p, 0.0) + p
+            gap_f = gap_fcb = 0.0
+        top = max(o["ax_hist"][3], o["ax_map"][3], o["cax"][3],
+                  o["ax_fft"][3], o["cax_fft"][3]) + p
+        bottom = max(o["ax_ss"][2], o["ax_spec"][2], o["ax_fsec"][2]) + p
         gap_x = (max(o["ax_hist"][1], o["ax_ss"][1])
                  + max(o["ax_map"][0], o["ax_spec"][0], o["ax_rib"][0]) + p)
         gap_cb = max(self.GAP_CBAR_PX, o["ax_map"][1] + o["cax"][0] + p)
         gap_r0 = max(self.GAP_RIBBON_PX, o["ax_map"][2] + o["ax_rib"][3] + p)
         gap_r1 = o["ax_rib"][2] + o["ax_spec"][3] + p
         avail_h = H - top - bottom - gap_r0 - gap_r1
-        avail_w = W - left - right - gap_x - gap_cb
+        avail_w = W - left - right - gap_x - gap_cb - gap_f - gap_fcb
         if avail_h < 60 or avail_w < 60:
             return False
         hr = np.array([3.0, 0.10, 1.35]) / 4.45
@@ -258,11 +274,13 @@ class _MapFigure:
             avail_h -= short
             h_map, h_rib = hr[0] * avail_h, hr[1] * avail_h
         h_spec = hr[2] * avail_h
-        wr = np.array([1.0, 3.6, 0.06]) / 4.66
-        w0, w1, w2 = wr * avail_w
+        wr = np.array([1.0, 3.6, 0.06] + ([2.6, 0.06] if fft else [0.0, 0.0]))
+        w0, w1, w2, w3, w4 = wr / wr.sum() * avail_w
         x0 = left
         x1 = x0 + w0 + gap_x
         x2 = x1 + w1 + gap_cb
+        x3 = x2 + w2 + gap_f
+        x4 = x3 + w3 + gap_fcb
         y_spec = bottom
         y_rib = y_spec + h_spec + gap_r1
         y_map = y_rib + h_rib + gap_r0
@@ -270,6 +288,12 @@ class _MapFigure:
         target = {self.ax_hist: (x0, y_map, w0, h_map), self.ax_map: (x1, y_map, w1, h_map),
                   self.cax: (x2, y_map, w2, h_map), self.ax_rib: (x1, y_rib, w1, h_rib),
                   self.ax_ss: (x0, y_spec, w0, h_spec), self.ax_spec: (x1, y_spec, w1, h_spec)}
+        if fft:
+            # the section's top lines up with the Spectrum panel's: the FFT
+            # map reaches down over the ribbon row
+            target.update({self.ax_fft: (x3, y_rib, w3, y_map + h_map - y_rib),
+                           self.cax_fft: (x4, y_rib, w4, y_map + h_map - y_rib),
+                           self.ax_fsec: (x3, y_spec, w3, h_spec)})
         edges = {ax: (round(x), round(y), round(x + w), round(y + h)) for ax, (x, y, w, h) in target.items()}
         # Within HOLD_PX of where they are (the padding covers that) the panels
         # stay: a move can add or drop a tick label, and the layout would
@@ -306,7 +330,7 @@ class _MapFigure:
             self._draw_queued = None
 
     def _show_placeholder(self):
-        for ax in (self.ax_hist, self.ax_ss, self.ax_spec, self.ax_rib, self.cax):
+        for ax in (self.ax_hist, self.ax_ss, self.ax_spec, self.ax_rib, self.cax) + self.fft_axes():
             ax.set_visible(False)
         self.ax_map.set_visible(True)
         self.ax_map.clear()
@@ -441,6 +465,10 @@ class _MapFigure:
         self.im.set_norm(norm)
         self._cbar.update_normal(self.im)
         self._style_colorbar(log)
+        if self._fft is not None and getattr(self, "im_fft", None) is not None:
+            fcmap = matplotlib.colormaps[self.var_cmap.get()].copy()
+            fcmap.set_bad(fcmap(0.0))
+            self.im_fft.set_cmap(fcmap)     # the FFT map shares the colormap
         self.canvas.draw()      # on_draw() puts the cursor artists back
 
     def _style_colorbar(self, log):
@@ -668,6 +696,7 @@ class _MapFigure:
                 title.set_color(INK_DIM)
 
         self._draw_pins(draw=False)
+        self._draw_fft()                    # viewer_fft.py (or hides it)
 
         # ---- zoom: applied last, the shared axes follow ----
         # The axes were cleared and drawn anew: what the toolbar remembered
@@ -711,10 +740,12 @@ class _MapFigure:
             "spec": self.canvas.copy_from_bbox(self.ax_spec.bbox),
             "cax": self.canvas.copy_from_bbox(self.cax.bbox),
         }
+        self._bg.update(self._fft_backgrounds())
         # the crosshair and the live curves are animated artists: a draw does
         # not paint them, so put them back on the fresh backgrounds (a resize
         # or an uncovered window draws without going through redraw())
         self.update_cursor()
+        self.update_fft_cursor()
 
     def _draw_relaid(self):
         """Draw the panels where _fit_layout moved them (unless the tab is gone,
@@ -800,6 +831,8 @@ class _MapFigure:
         # while the toolbar's pan / zoom mode holds the canvas, the mouse is its
         if not self.model or not self._bg or self.toolbar.locked():
             return
+        if self.fft_click(event):
+            return
         if event.inaxes is self.ax_map:
             if event.button == 3:
                 self.reset_view()
@@ -822,6 +855,8 @@ class _MapFigure:
         # the read-out follows the mouse in pan / zoom mode too, only not
         # while the toolbar is dragging
         if self.toolbar.dragging():
+            return
+        if self.fft_motion(event):
             return
         if self.pinned or event.inaxes is not self.ax_map:
             return
@@ -914,6 +949,8 @@ class _MapFigure:
     def on_leave(self, event):
         if self._drag is not None or self.toolbar.dragging():
             return
+        if self.model:
+            self.fft_leave(event)
         if self.model and not self.pinned and event.inaxes is self.ax_map:
             self.cursor = None
             self.update_cursor()
