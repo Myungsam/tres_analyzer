@@ -657,6 +657,34 @@ if section("SC-7"):
         w._apply()
         pump(0.3)
         check("removal on the sample", app.model.scatter_active)
+        if hasattr(w, "var_method"):                 # Method NMF (PR 6 on)
+            from tcspc_analysis.dialogs.scatter_nmf import METHODS
+            w._clear_removal()
+            pump(0.2)
+            before = app.model.E.copy()
+            w.var_method.set(METHODS[1])
+            w._on_method()
+            pump(0.2)
+            check("Method NMF: its settings in place of the bands", w._g_nmf.winfo_manager() == "pack"
+                  and not w._g_bands.winfo_manager())
+            w.var_nmf_starts.set("2")
+            w.run_fit()
+            ok = wait(lambda: not w._running) and w._last is not None and w._last.get("_method") == "nmf"
+            check("NMF run finishes, finds a scatter component and reports the removal",
+                  ok and bool(w._last["scatter_idx"]) and "removed over the pulse" in w.txt.get("1.0", "end"),
+                  w.txt.get("1.0", "end")[:900])
+            if ok and w._last["scatter_idx"]:
+                w._apply()
+                pump(0.3)
+                m_ = app.model
+                ir = int(np.argmin(np.abs(m_.wls - (EXC + 0.4 + m_.wl_offset))))
+                check("NMF removal takes counts off at the Rayleigh line and is stored as components",
+                      m_.scatter_active and all(c.get("kind") == "nmf" for c in m_.scatter)
+                      and np.nansum(before[ir]) - np.nansum(m_.E[ir]) > 0.5 * np.nansum(m_.S_scatter[ir]) > 0)
+            w.var_method.set(METHODS[0])
+            w._on_method()
+            pump(0.2)
+            check("back to the global fit: the bands are shown again", bool(w._g_bands.winfo_manager()))
         w._on_close()
         top.destroy()
         root.destroy()

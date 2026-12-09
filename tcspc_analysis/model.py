@@ -4,6 +4,7 @@ import warnings
 import numpy as np
 
 from .util import fwhm_of
+from .nmf import component_map
 from .scatter import irf_profile_of, scatter_map
 from .solvent_fft import moved_solvent
 
@@ -211,7 +212,14 @@ class TRESModel:
         if not self.scatter:
             return None
         profile = irf_profile_of(self) if self.scatter_shape == "irf" else None
-        S = scatter_map(self.scatter, self.wls - self.wl_offset, self.t_edges_record(), profile)
+        # fitted bands, and components found by NMF (kind "nmf": a spectrum
+        # and a time shape of their own, nmf.component_map)
+        bands = [b for b in self.scatter if b.get("kind") != "nmf"]
+        wls_rec, edges = self.wls - self.wl_offset, self.t_edges_record()
+        S = scatter_map(bands, wls_rec, edges, profile)
+        for c in self.scatter:
+            if c.get("kind") == "nmf":
+                S += component_map(c, wls_rec, edges)
         S[self.mask_rows, :] = np.nan
         return S
 

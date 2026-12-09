@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.dont_write_bytecode = True
 from tcspc_analysis.fitting import FitInputError  # noqa: E402
-from tcspc_analysis.nmf import deviance, tres_nmf  # noqa: E402
+from tcspc_analysis.nmf import component_map, deviance, nmf_scatter, sharp_lines, tres_nmf  # noqa: E402
 from tcspc_analysis.pca import tres_pca  # noqa: E402
 
 fails = []
@@ -99,6 +99,35 @@ try:
 except FitInputError:
     ok = True
 check("NMF-9 k = 0 -> FitInputError", ok)
+
+# -- NMF as a scatter removal (the Scatter window's Method: NMF) --------------
+# two narrow lines with the pulse's time shape on a slow broad emission
+edges = np.arange(1201) * 8.0                       # ps
+tcs = 0.5 * (edges[:-1] + edges[1:])
+pk, fw = 3000.0, 300.0
+pulse = np.exp(-0.5 * ((tcs - pk) / (fw / 2.3548)) ** 2)
+line = 4000 * np.exp(-0.5 * ((wl - 420) / 2.0) ** 2) + 800 * np.exp(-0.5 * ((wl - 470) / 2.5) ** 2)
+emi = np.outer(300 * spec[1], np.where(tcs >= pk, np.exp(-(tcs - pk) / 2000.0), 0.0)
+               * (1 - np.exp(-np.clip(tcs - pk + 300, 0, None) / 150.0)))
+S_true = np.outer(line, pulse)
+Dsc = rng.poisson(S_true + emi + 3.0).astype(float)
+r = nmf_scatter(Dsc, wl, edges, pk, fw, pulse, 3, starts=2)
+P = np.abs(tcs - pk) <= 1.5 * fw
+L = np.abs(wl - 420) <= 4
+far = (np.abs(wl - 420) > 10) & (np.abs(wl - 470) > 10)
+rem = np.nansum(r["S"][np.ix_(L, P)]) / S_true[np.ix_(L, P)].sum()
+loss = np.nansum(r["S"][np.ix_(far, P)]) / emi[np.ix_(far, P)].sum()
+check("NMF-10 Method NMF: the 420 nm line found and 80-120 % of it removed", 0.8 <= rem <= 1.2
+      and any(abs(x - 420) <= 2 for c in r["components"] for x in c["lines"]), (rem, [c["lines"] for c in r["components"]]))
+check("NMF-11 ... and under 3 % of the broad emission over the pulse goes with it", loss < 0.03, loss)
+check("NMF-12 the pre-trigger mean came off (delays before peak - 3 FWHM)", r["pre_n"] == int((tcs < pk - 900).sum()))
+check("NMF-13 a broad spectrum has no sharp lines", not sharp_lines(300 * spec[1], wl).any())
+comp = {"nmf_wl": wl, "nmf_w": np.ones_like(wl), "nmf_t": tcs, "nmf_h": pulse, "nmf_dt": 8.0}
+same = component_map(comp, wl, edges)
+twice = component_map(comp, wl, edges[::2])
+check("NMF-14 a stored component rebuilt on its own grid, and on bins twice as wide (counts kept)",
+      np.allclose(same, np.outer(np.ones_like(wl), pulse))
+      and abs(twice.sum() / same.sum() - 1) < 0.01, twice.sum() / same.sum())
 
 print(f"\n{'ALL PASS' if not fails else str(len(fails)) + ' FAIL'}")
 sys.exit(1 if fails else 0)

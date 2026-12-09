@@ -144,3 +144,254 @@ def tres_nmf(E, k, starts=N_STARTS, max_iter=MAX_ITER, max_delays=MAX_DELAYS):
     return {"rows": rows, "cols": cols, "bin": b, "t_index": t_index, "W": best["W"], "H": best["H"], "deviance": best["deviance"],
             "share": tot / tot.sum() if tot.sum() > 0 else tot, "runs": runs, "best_seed": best["seed"],
             "agree": agree, "spread": float(spread), "k": k}
+
+
+# -- NMF as a way to take the scatter out (the Scatter window's Method: NMF) --
+SCATTER_FWHM_X = 1.5     # a scatter component's time shape is no wider than this x IRF FWHM
+SHARP_HALF_NM = 10.0     # ... and this share of its spectrum lies within ± this of its peak
+SHARP_SHARE = 0.5
+LINE_FRAC = 0.005        # a sharp line is at least this share of the spectrum's peak
+LINE_RISE = 3.0          # ... and its top this many times the broad level under it above it
+PRE_GAP_FWHM = 3.0       # the pre-trigger window ends this many IRF FWHMs before the peak
+
+
+def nmf_kl_fixed(D, k, seed=0, fixed=None, alpha_W=0.0, l1_ratio=1.0, max_iter=MAX_ITER, tol=TOL):
+    """nmf_kl with two options: `fixed`, a time shape kept as component 0's
+    H (the measured IRF: it stays as it is, only its spectrum is fitted),
+    and an elastic-net penalty on W, alpha_W * (l1_ratio * |W|_1 +
+    (1 - l1_ratio) / 2 * |W|^2), scaled by the number of delays as
+    scikit-learn's NMF does (alpha_W 0: no penalty). -> (W, H, deviance)."""
+    D = np.asarray(D, dtype=np.float64)
+    rng = np.random.default_rng(seed)
+    W = rng.random((D.shape[0], k)) + 0.1
+    H = rng.random((k, D.shape[1])) + 0.1
+    if fixed is not None:
+        f = np.clip(np.asarray(fixed, float), 0, None)
+        H[0] = f / (f.max() or 1.0)
+    W *= D.mean() / max((W @ H).mean(), 1e-300)
+    a1 = alpha_W * l1_ratio * D.shape[1]
+    a2 = alpha_W * (1.0 - l1_ratio) * D.shape[1]
+    eps = 1e-12
+    last = np.inf
+    for it in range(1, max_iter + 1):
+        R = D / (W @ H + eps)
+        Hn = H * (W.T @ R) / (W.sum(axis=0)[:, None] + eps)
+        if fixed is not None:
+            Hn[0] = H[0]
+        H = Hn
+        R = D / (W @ H + eps)
+        W = W * (R @ H.T) / (H.sum(axis=1)[None, :] + a1 + a2 * W + eps)
+        m = H.max(axis=1)
+        m[m <= 0] = 1.0
+        if fixed is not None:
+            m[0] = 1.0
+        H /= m[:, None]
+        W *= m[None, :]
+        if it % 20 == 0 or it == max_iter:
+            dev = deviance(D, W @ H)
+            if last - dev <= tol * abs(dev):
+                break
+            last = dev
+    return W, H, deviance(D, W @ H)
+
+
+def time_fwhm(h, dt):
+    """FWHM (in the units of dt) of a time shape: the span above half its peak."""
+    h = np.nan_to_num(np.asarray(h, float))
+    if h.max() <= 0:
+        return np.inf
+    above = np.nonzero(h >= 0.5 * h.max())[0]
+    return (above[-1] - above[0] + 1) * dt
+
+
+def sharp_share(w, wls, half_nm=SHARP_HALF_NM):
+    """Share of a spectrum within ± half_nm of its peak."""
+    w = np.clip(np.nan_to_num(np.asarray(w, float)), 0, None)
+    if w.sum() <= 0:
+        return 0.0
+    i = int(np.argmax(w))
+    return float(w[np.abs(wls - wls[i]) <= half_nm].sum() / w.sum())
+
+
+def sharp_lines(w, wls, frac=LINE_FRAC, wide_nm=30.0, pad_nm=6.0, rise=None):
+    """The sharp lines of a spectrum: what stands above its running median
+    over wide_nm, kept where it is above frac of the spectrum's peak and
+    its top stands `rise` (LINE_RISE) x the median under it above it (widened
+    by pad_nm each side), 0 elsewhere. A broad emission is its own median
+    and drops out."""
+    from scipy.ndimage import binary_dilation, median_filter
+    rise = LINE_RISE if rise is None else rise
+    w = np.clip(np.nan_to_num(np.asarray(w, float)), 0, None)
+    step = float(np.median(np.abs(np.diff(wls)))) if len(wls) > 1 else 1.0
+    size = max(3, int(round(wide_nm / step)) | 1)
+    resid = w - median_filter(w, size=size, mode="nearest")
+    ex = np.clip(resid, 0, None)
+    if ex.max() <= 0:
+        return ex
+    # a line's extent: where it stands above frac of the spectrum's peak;
+    # it counts when its top also stands LINE_RISE x the broad level under
+    # it (the running median) above that level: the bumps and the
+    # curvature of a broad emission do not (on naphophen and Salophen, 0.3
+    # and 1 let 4-7 bumps of the emission through as lines; 3 none, and
+    # the made-up maps lost no more than 6 points of Raman). (A test against the ripple of the whole spectrum was
+    # tried first: in a component that is mostly a fast emission it turned
+    # down the scatter lines on it too - Rayleigh 35-60 % removed, not 77-94 %.)
+    med = w - resid
+    on = ex > frac * w.max()
+    keep = np.zeros_like(on)
+    k = 0
+    while k < on.size:
+        if on[k]:
+            e = k
+            while e < on.size and on[e]:
+                e += 1
+            top = k + int(np.argmax(ex[k:e]))
+            if ex[top] >= rise * med[top]:
+                keep[k:e] = True
+            k = e
+        else:
+            k += 1
+    if keep.any():
+        keep = binary_dilation(keep, iterations=max(1, int(round(pad_nm / step))))
+    return np.where(keep, ex, 0.0)
+
+
+def line_peaks(w, wls, frac=0.02):
+    """Centres (nm) of the separate lines in a spectrum of sharp lines (0 between)."""
+    on = np.asarray(w) > frac * (np.max(w) if np.size(w) else 0)
+    out = []
+    i = 0
+    while i < len(on):
+        if on[i]:
+            j = i
+            while j < len(on) and on[j]:
+                j += 1
+            seg = slice(i, j)
+            out.append(float(wls[seg][np.argmax(w[seg])]))
+            i = j
+        else:
+            i += 1
+    return out
+
+
+def pre_trigger_background(D, t_centres, peak_ps, fwhm_ps, gap=PRE_GAP_FWHM):
+    """The mean of each wavelength before the pulse (delays more than gap x
+    FWHM before the IRF peak) taken off, negatives set to 0. -> (D_corr,
+    number of delays averaged; 0 when fewer than 5 were there and nothing
+    was taken off - negatives are still set to 0)."""
+    pre = np.asarray(t_centres) < peak_ps - gap * fwhm_ps
+    if pre.sum() >= 5:
+        bg = np.nanmean(D[:, pre], axis=1, keepdims=True)
+        return np.clip(D - np.nan_to_num(bg), 0, None), int(pre.sum())
+    return np.clip(D, 0, None), 0
+
+
+def nmf_scatter(D, wls, t_edges, peak_ps, fwhm_ps, irf_shape, k, fix_irf=True, alpha_W=0.0,
+                l1_ratio=1.0, fwhm_x=SCATTER_FWHM_X, sharp_min=SHARP_SHARE, half_nm=SHARP_HALF_NM,
+                lines_only=True, line_frac=LINE_FRAC, line_rise=LINE_RISE, pre_trigger=True, starts=3, max_iter=MAX_ITER,
+                stop=None):
+    """Find the scatter in a map by NMF and give it as a map to subtract.
+
+    1. pre-trigger background off, negatives to 0 (pre_trigger);
+    2. singular values of the result (the scree, to choose k);
+    3. Poisson (KL) NMF with k components, `starts` seeds (best deviance
+       kept), component 0's time shape fixed to the IRF (fix_irf),
+       elastic-net sparsity on the spectra (alpha_W, l1_ratio);
+    4. a component is scatter when its time shape's FWHM is at most
+       fwhm_x x the IRF FWHM and at least sharp_min of its spectrum lies
+       within ± half_nm of the peak; with lines_only, when it is that fast
+       and has sharp lines (sharp_lines, at least line_frac of its peak),
+       and only those lines are kept - without, a fast emission
+       that shares the IRF-shaped component goes with it (on naphophen
+       15-74 % of the counts at the pulse, 470-700 nm);
+    5. the scatter S = sum W_s H_s; the caller subtracts it from the
+       data, so the emission keeps its own noise.
+
+    D: (wavelength, time) counts; NaN rows (masked) are left out and stay
+    NaN in S. -> dict: S, F (the rest of the NMF model), D_corr, sv,
+    components (per component: fwhm_ps, sharp, scatter, peak_nm,
+    lines), scatter_idx, starts (deviance and the scatter's counts per
+    start), deviance, W, H, pre_n, k, fix_irf."""
+    D = np.asarray(D, float)
+    wls = np.asarray(wls, float)
+    t_edges = np.asarray(t_edges, float)
+    tc = 0.5 * (t_edges[:-1] + t_edges[1:])
+    dt = float(np.median(np.diff(t_edges)))
+    rows = np.nonzero(np.isfinite(D).all(axis=1))[0]
+    if rows.size < 2 or D.shape[1] < 8:
+        raise FitInputError("too few wavelengths or delays for NMF")
+    if not 1 <= k <= min(rows.size, D.shape[1]):
+        raise FitInputError("number of components out of range")
+    Dc, pre_n = (pre_trigger_background(D[rows], tc, peak_ps, fwhm_ps) if pre_trigger
+                 else (np.clip(D[rows], 0, None), 0))
+    if not Dc.any():
+        raise FitInputError("no counts above 0")
+    sv = np.linalg.svd(Dc, compute_uv=False)
+    fixed = irf_shape if fix_irf else None
+    runs = []
+    for seed in range(starts):
+        if stop is not None and stop.is_set():
+            raise FitInputError("stopped")
+        W, H, dev = nmf_kl_fixed(Dc, k, seed=seed, fixed=fixed, alpha_W=alpha_W, l1_ratio=l1_ratio,
+                                 max_iter=max_iter)
+        comps, S, idx = _scatter_of(W, H, wls[rows], dt, fwhm_ps, fwhm_x, sharp_min, half_nm,
+                                    lines_only, line_frac, line_rise)
+        runs.append({"seed": seed, "deviance": dev, "W": W, "H": H, "comps": comps, "S": S,
+                     "idx": idx, "counts": float(S.sum())})
+    best = min(runs, key=lambda r: r["deviance"])
+    n_w = D.shape[0]
+    S = np.full(D.shape, np.nan)
+    S[rows] = best["S"]
+    F = np.full(D.shape, np.nan)
+    F[rows] = best["W"] @ best["H"] - best["S"]
+    Dfull = np.full(D.shape, np.nan)
+    Dfull[rows] = Dc
+    Wf = np.full((n_w, k), np.nan)
+    Wf[rows] = best["W"]
+    return {"S": S, "F": F, "D_corr": Dfull, "sv": sv, "components": best["comps"],
+            "scatter_idx": best["idx"], "W": Wf, "H": best["H"], "deviance": best["deviance"],
+            "starts": [{"seed": r["seed"], "deviance": r["deviance"], "counts": r["counts"],
+                        "n_scatter": len(r["idx"])} for r in runs],
+            "best_seed": best["seed"], "pre_n": pre_n, "k": k, "fix_irf": bool(fix_irf),
+            "lines_only": bool(lines_only), "rows": rows}
+
+
+def _scatter_of(W, H, wls, dt, fwhm_ps, fwhm_x, sharp_min, half_nm, lines_only, line_frac=LINE_FRAC,
+                line_rise=LINE_RISE):
+    comps, idx = [], []
+    S = np.zeros((W.shape[0], H.shape[1]))
+    for j in range(W.shape[1]):
+        f = time_fwhm(H[j], dt)
+        s = sharp_share(W[:, j], wls, half_nm)
+        fast = bool(f <= fwhm_x * fwhm_ps)
+        if lines_only:
+            # the lines are taken out of the spectrum; a fast component is
+            # scatter when it has any (its broad rest - an emission as fast
+            # as the pulse - stays; the share test would turn the whole
+            # component down for that rest)
+            w = sharp_lines(W[:, j], wls, frac=line_frac, rise=line_rise) if fast else np.zeros(W.shape[0])
+            is_s = fast and bool(w.any())
+        else:
+            is_s = fast and s >= sharp_min
+            w = W[:, j]
+        c = {"fwhm_ps": float(f), "sharp": s, "scatter": is_s,
+             "peak_nm": float(wls[int(np.argmax(np.nan_to_num(W[:, j])))]),
+             "lines": line_peaks(w, wls) if is_s and lines_only else [],
+             "w": np.asarray(w, float)}
+        if is_s and w.any():
+            S += np.outer(w, H[j])
+            idx.append(j)
+        comps.append(c)
+    return comps, S, idx
+
+
+def component_map(comp, wls_rec, t_edges_rec):
+    """One stored NMF scatter component on another grid: its spectrum
+    (nmf_wl, nmf_w: counts per bin of nmf_dt at the time shape's peak) and
+    time shape (nmf_t, record ps; nmf_h) read off at the new wavelengths
+    and bin centres, scaled by the new bin width over nmf_dt; 0 outside."""
+    w = np.interp(wls_rec, comp["nmf_wl"], comp["nmf_w"], left=0.0, right=0.0)
+    tc = 0.5 * (np.asarray(t_edges_rec[:-1]) + np.asarray(t_edges_rec[1:]))
+    h = np.interp(tc, comp["nmf_t"], comp["nmf_h"], left=0.0, right=0.0)
+    scale = float(np.median(np.diff(t_edges_rec))) / comp["nmf_dt"]
+    return np.outer(w, h) * scale
