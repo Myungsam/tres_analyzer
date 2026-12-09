@@ -19,7 +19,8 @@ SC-12 the FFT views' numbers: the time-axis scatter index (the pulse-shaped part
       lifetime model, bands found in it); the wavelength axis (the sharp part of each spectrum, the bands'
       time shapes without a time model, a line that lasts shows late counts)
 SC-13 the lambda-FFT line fit (Method of the Scatter window): on 2 nm curves it takes the lines out, leaves a
-      broad emission, finds centres put 1 nm off; on 5 nm curves it warns; bands outside the map are left out
+      broad emission, finds centres put 1 nm off; on 5 nm curves it warns; bands outside the map are left out;
+      the free line shape (line_free) on a line that is not a Gaussian; a stored map piece on another grid
 SC-7  the window (needs Tk and a display): detect, fit, save, load, apply, switch off in the main window
 """
 import os
@@ -525,6 +526,27 @@ if section("SC-13"):
     check("a band outside the map is left out, the rest fitted as before",
           r3["inside"] == [True, True, False] and not r3["a"][2].any()
           and np.allclose(r3["S"], r["S"]), r3["warnings"])
+    # a line that is not a Gaussian (flat top, a shoulder): the fitted shape is wrong, the free one is not
+    def odd(w_):
+        return (np.clip(1.2 - np.abs(w_ - EXC) / 4.0, 0, 1) + 0.3 * np.exp(-0.5 * ((w_ - EXC - 6.0) / 1.5) ** 2))
+    g = sc.band_time(edges, PEAK, 300.0)
+    So = 1e6 * np.outer(odd(w), g)
+    Do = rng.poisson(So + F).astype(float)
+    rb = lf.line_fit(Do, w, edges, bands[:1], 300.0, refine_nm=0)
+    rf = lf.line_free(Do, w, edges, bands[:1], 300.0)
+    cells_ = (np.abs(w - EXC) <= 12)[:, None] & pulse[None, :]
+    rec = lambda S_: 1 - np.abs(S_ - So)[cells_].sum() / So[cells_].sum()     # noqa: E731
+    check("free line shape: a non-Gaussian line recovered (> 95 %, better than the fitted shape)",
+          rec(rf["S"]) > 0.95 and rec(rf["S"]) > rec(rb["S"]), (rec(rf["S"]), rec(rb["S"])))
+    check("free line shape: never below 0, 0 outside its window and the pulse, the emission left",
+          rf["S"].min() >= 0 and not rf["S"][~rf["support"]].any() and not rf["S"][:, ~rf["gate"]].any()
+          and not rf["S"][em].any())
+    piece = lf.map_piece(rf["S"], w, edges)
+    check("a map piece is the same map on its own grid", np.allclose(lf.piece_map(piece, w, edges), rf["S"]))
+    e2 = edges[::2]
+    check("... and keeps the counts on bins twice as wide (within 2 %)",
+          abs(lf.piece_map(piece, w, e2).sum() / rf["S"].sum() - 1) < 0.02,
+          lf.piece_map(piece, w, e2).sum() / rf["S"].sum())
 
 if section("SC-7"):
     try:
@@ -750,6 +772,26 @@ if section("SC-7"):
                     check("λ-FFT removal takes counts off at the Rayleigh line, stored with its own time shape",
                           m_.scatter_active and all(c.get("source") == "lfft" for c in m_.scatter)
                           and np.nansum(before[ir]) - np.nansum(m_.E[ir]) > 0.5 * np.nansum(m_.S_scatter[ir]) > 0)
+                if ok:                                   # line shape: free
+                    from tcspc_analysis.dialogs.scatter_lfit import LINE_SHAPES
+                    w._clear_removal()
+                    pump(0.2)
+                    before = app.model.E.copy()
+                    w.var_lf_shape.set(LINE_SHAPES[1])
+                    w.run_fit()
+                    ok = wait(lambda: not w._running) and w._last is not None and "free" in w._last["lfit"]
+                    txt = w.txt.get("1.0", "end")
+                    check("λ-FFT, free line shape: runs and reports the three methods",
+                          ok and "line shape free subtracted" in txt and "global" in txt, txt[-1200:])
+                    if ok:
+                        w._apply()
+                        pump(0.3)
+                        m_ = app.model
+                        ir = int(np.argmin(np.abs(m_.wls - (EXC + 0.4 + m_.wl_offset))))
+                        check("free removal is stored as map pieces and takes counts off at the Rayleigh line",
+                              m_.scatter_active and all(c.get("source") == "lfft free" for c in m_.scatter)
+                              and np.nansum(before[ir]) - np.nansum(m_.E[ir]) > 0.5 * np.nansum(m_.S_scatter[ir]) > 0)
+                    w.var_lf_shape.set(LINE_SHAPES[0])
             w.var_method.set(METHODS[0])
             w._on_method()
             pump(0.2)

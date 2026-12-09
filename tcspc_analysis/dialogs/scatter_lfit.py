@@ -11,19 +11,25 @@ Checked 2026-12-09 (scatter_lfft): better than the global fit on curves
 2 nm apart - made-up maps of real toluene scatter plus known emission,
 naphophen's Raman line not over-subtracted - and wrong on curves 5 nm
 apart; the window warns above MAX_STEP_NM. The report gives both methods'
-removal side by side."""
+removal side by side.
+
+Line shape "free" (scatter_lfft.line_free) takes the line fit's centres
+and then assumes no line shape: within +-2 FWHM of each line, the scatter
+x >= 0 whose sharp part matches the map's, delay by delay. Apply keeps
+it as pieces of a map, one per band (scatter_lfft.map_piece)."""
 import numpy as np
 
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from ..scatter import band_line, removal_quality
-from ..scatter_lfft import K_CUT, MAX_STEP_NM, REFINE_NM, line_fit, sharp_left
-from ..theme import INK_FAINT, PIN, px
+from ..scatter_lfft import K_CUT, MAX_STEP_NM, REFINE_NM, line_fit, line_free, map_piece, sharp_left
+from ..theme import PIN, px
 from ..ui import group, spin
 from .common import read_number
 
 LFIT_METHOD = "λ-FFT line fit (bands)"
+LINE_SHAPES = ("fitted (band shapes)", "free (no shape assumed)")
 
 
 class _ScatterLFit:
@@ -40,56 +46,61 @@ class _ScatterLFit:
             spin(fr, var, step, lo=0, width=8).pack(side="left", padx=(4, 4))
             ttk.Label(fr, text=unit).pack(side="left")
 
+        step = self._curve_step()
+        coarse = step is not None and step > MAX_STEP_NM
         self.var_lf_kc = tk.StringVar(value=f"{K_CUT:g}")
-        row("Cut-off k_c:", self.var_lf_kc, 0.01, unit="1/nm")
+        row("Cut-off k_c:", self.var_lf_kc, 0.01,
+            unit="1/nm" + (f", step {step:g} nm" if step is not None and not coarse else ""))
         self.var_lf_ref = tk.StringVar(value=f"{REFINE_NM:g}")
         row("Centres may move by ±", self.var_lf_ref, 0.5, unit="nm (0: fixed)")
+        fr = ttk.Frame(g); fr.pack(fill="x", pady=1)
+        ttk.Label(fr, text="Line shape:", width=24).pack(side="left")
+        self.var_lf_shape = tk.StringVar(value=LINE_SHAPES[0])
+        ttk.Combobox(fr, textvariable=self.var_lf_shape, values=LINE_SHAPES, width=22,
+                     state="readonly").pack(side="left", padx=(4, 0))
         self.var_lf_gate = tk.BooleanVar(value=True)
         ttk.Checkbutton(g, text="Counts only around the pulse (0 elsewhere)",
                         variable=self.var_lf_gate).pack(anchor="w")
-        step = self._curve_step()
-        text = ("The bands come from the global fit above; their counts are then measured "
-                "delay by delay from the sharp part of the spectra.")
-        if step is not None:
-            text += f" Curves here are {step:g} nm apart"
-            text += (f": above {MAX_STEP_NM:g} nm this method fails - use the global fit."
-                     if step > MAX_STEP_NM else ".")
-        self.var_lf_hint = tk.StringVar(value=text)
-        ttk.Label(g, textvariable=self.var_lf_hint, style="Val.TLabel",
-                  foreground=PIN if step is not None and step > MAX_STEP_NM else INK_FAINT,
-                  wraplength=px(self.win, 380), justify="left").pack(anchor="w")
+        if coarse:              # the bands come from the global fit above
+            ttk.Label(g, text=f"Curves {step:g} nm apart: above {MAX_STEP_NM:g} nm this fails - "
+                      "use the global fit.", style="Val.TLabel", foreground=PIN,
+                      wraplength=px(self.win, 380), justify="left").pack(anchor="w")
 
     def _curve_step(self):
         w = np.asarray(self.model.wls, float)
         return round(float(np.median(np.abs(np.diff(w)))), 3) if w.size > 1 else None
 
     def _lfit_params(self):
-        """(k_cut, refine_nm, gate) from the boxes; raises ValueError."""
+        """(k_cut, refine_nm, gate, free) from the boxes; raises ValueError."""
         kc = read_number(self.var_lf_kc, "The cut-off k_c")
         ref = read_number(self.var_lf_ref, "How far a centre may move")
         if not kc > 0 or ref < 0:
             raise ValueError("k_c must be above 0 and the centre range 0 or more.")
-        return kc, ref, self.var_lf_gate.get()
+        return kc, ref, self.var_lf_gate.get(), self.var_lf_shape.get() == LINE_SHAPES[1]
 
     @staticmethod
     def _lfit_after(res, D, wls, edges, profile, lp):
         """In the worker, after the global fit: the line fit on its bands.
         res["S"] becomes the line fit's scatter; the global fit's stays in
         S_global, its removal in quality."""
-        kc, ref, gate = lp
+        kc, ref, gate, free = lp
+        fw = res["irf_fwhm_ps"]
         bands = [b for b in res["bands"] if b["amp"] > 0]
-        lf = line_fit(D, wls, edges, bands, res["irf_fwhm_ps"], profile,
-                      k_cut=kc, refine_nm=ref, gate=gate)
-        S = lf["S"]
-        res["S_global"] = res["S"]
-        res["S"] = S
-        res["resid"] = D - S - res["F"]
+        lf = line_fit(D, wls, edges, bands, fw, profile, k_cut=kc, refine_nm=ref, gate=gate)
         lf["bands"] = bands
-        lf["quality"] = removal_quality(D, S, res["F"], wls, edges, bands, res["irf_fwhm_ps"])
-        lf["quality_global"] = removal_quality(D, res["S_global"], res["F"], wls, edges, bands,
-                                               res["irf_fwhm_ps"])
-        lf["left"] = sharp_left(D, S, wls, edges, bands, res["irf_fwhm_ps"], kc)
-        lf["left_global"] = sharp_left(D, res["S_global"], wls, edges, bands, res["irf_fwhm_ps"], kc)
+        maps = {"global": res["S"], "fitted": lf["S"]}
+        if free:
+            inside = [j for j, x in enumerate(lf["inside"]) if x]
+            fr = line_free(D, wls, edges, [bands[j] for j in inside], fw, profile,
+                           [lf["centers"][j] for j in inside], k_cut=kc)
+            lf["free"] = fr
+            maps["free"] = fr["S"]
+        lf["shape"] = "free" if free else "fitted"
+        lf["scores"] = {k: (removal_quality(D, S, res["F"], wls, edges, bands, fw),
+                            sharp_left(D, S, wls, edges, bands, fw, kc)) for k, S in maps.items()}
+        res["S_global"] = res["S"]
+        res["S"] = maps[lf["shape"]]
+        res["resid"] = D - res["S"] - res["F"]
         res["lfit"] = lf
         res["_method"] = "lfft"
 
@@ -101,14 +112,16 @@ class _ScatterLFit:
         def pc(x, f="{:5.0f}"):
             return f"{'-':>5}" if x is None else f.format(100 * x)
 
-        lines = ["", f"λ-FFT line fit (k_c {lf['k_cut']:g} / nm, curves {lf['step']:g} nm apart):",
-                 f"{'#':>2} {'kind':10} {'λ (nm)':>8} {'moved':>6} {'r IRF':>6}"
-                 f" {'removed: λ-FFT':>14} {'global':>6} {'sharp left: λ-FFT':>17} {'global':>6}"]
+        keys = [k for k in ("fitted", "free", "global") if k in lf["scores"]]
+        lines = ["", f"λ-FFT line fit (k_c {lf['k_cut']:g} / nm, curves {lf['step']:g} nm apart), "
+                 f"line shape {lf['shape']} subtracted:",
+                 f"{'#':>2} {'kind':10} {'λ (nm)':>8} {'moved':>6} {'r IRF':>6}  removed: "
+                 + " ".join(f"{k:>6}" for k in keys) + "  sharp left: " + " ".join(f"{k:>6}" for k in keys)]
         for i, b in enumerate(lf["bands"]):
-            q, qg = lf["quality"][i], lf["quality_global"][i]
+            rem = " ".join(f"{pc(q[i] and q[i]['removed']):>5}%" for q in (lf["scores"][k][0] for k in keys))
+            left = " ".join(f"{pc(x[i]):>5}%" for x in (lf["scores"][k][1] for k in keys))
             lines.append(f"{i + 1:>2} {b.get('kind', ''):10} {lf['centers'][i]:8.2f} {lf['shifts'][i]:+6.1f}"
-                         f" {lf['corr'][i]:6.3f} {pc(q and q['removed']):>13}% {pc(qg and qg['removed']):>5}%"
-                         f" {pc(lf['left'][i]):>16}% {pc(lf['left_global'][i]):>5}%")
+                         f" {lf['corr'][i]:6.3f}           {rem}              {left}")
         lines.append("removed: as above (against the emission fit); sharp left: what is still sharp "
                      "over the pulse (0 = line gone, above 100 % = taken out too strongly), "
                      "no emission model needed")
@@ -125,7 +138,22 @@ class _ScatterLFit:
         tc = 0.5 * (res["_edges"][:-1] + res["_edges"][1:])
         dt = float(np.median(np.diff(res["_edges"])))
         comps = []
-        for j, b in enumerate(lf["bands"]):
+        if lf["shape"] == "free":
+            # one piece of the map per band: the rows of the free scatter
+            # nearest to that band's centre
+            S = np.nan_to_num(lf["free"]["S"])
+            wls = res["_wls"]
+            used = [j for j, x in enumerate(lf["inside"]) if x]
+            near = np.argmin(np.abs(wls[:, None] - np.array([lf["centers"][j] for j in used])[None, :]), axis=1)
+            for k, j in enumerate(used):
+                rows = (near == k) & np.any(S != 0, axis=1)
+                if not rows.any():
+                    continue
+                band = {kk: v for kk, v in lf["bands"][j].items() if not kk.startswith("measured_")}
+                band["center_nm"] = lf["centers"][j]
+                comps.append(dict(band, source="lfft free", amp=float(S[rows].sum()),
+                                  **map_piece(S, wls - off, res["_edges"], rows)))
+        for j, b in enumerate([] if lf["shape"] == "free" else lf["bands"]):
             if not lf["inside"][j] or not np.any(lf["a"][j]):
                 continue
             c = lf["centers"][j]

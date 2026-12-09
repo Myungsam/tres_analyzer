@@ -32,6 +32,14 @@ removal with those smoothed shapes was no better than the global fit.
   fit 151 %). It fails on a 5 nm grid (Salophen: the lines are 2 - 3 curves
   wide, too little is left above k_c) and where the emission has
   structure of 12 nm or narrower next to a line; MAX_STEP_NM warns.
+* ``line_free`` (Line shape "free") assumes no line shape: within +-2
+  FWHM of each line a line x >= 0 is solved delay by delay (NNLS, a little
+  curvature penalty) whose sharp part matches the map's - the peak and the
+  dips either side of it. The dips outside the window fix x's area. Checked
+  on the same maps: Rayleigh 98.6 % recovered (line_fit 90.7 %), Raman
+  78 - 89 % (75 - 82 %); sharp part left on naphophen 2 / 1 / 34 %, on
+  toluene 2 / 1 / 5 % (line_fit 13 / 8 / 27 and 8 / 10 / 12 %), the
+  cleaned spectrum never below 0. It fails on 5 nm curves too.
 
 Nothing here touches Tk. Times in ps of record time, k in 1/nm.
 """
@@ -355,3 +363,120 @@ def sharp_left(D, S, wls, t_edges, bands, irf_fwhm_ps, k_cut=K_CUT):
         den = float((s0[np.ix_(r, t)] ** 2).sum()) if r.any() and t.any() else 0.0
         out.append(float(np.sqrt((s1[np.ix_(r, t)] ** 2).sum() / den)) if den > 0 else None)
     return out
+
+
+FREE_HALF = 2.0       # line_free: the window is +- this many FWHM ...
+FREE_MIN_HALF = 4.0   # ... and at least +- this many nm
+FREE_MU = 1e-2        # curvature penalty, against the largest singular value of the high-pass
+
+
+def _gate_of(t_edges, band, irf_fwhm_ps, profile):
+    tc = 0.5 * (t_edges[:-1] + t_edges[1:])
+    g = band_time(t_edges, band["t_ps"], band["width_ps"], profile)
+    end = band["t_ps"] + GATE_AFTER * irf_fwhm_ps
+    if g.max() > 0:
+        end = max(end, float(tc[np.nonzero(g >= 0.01 * g.max())[0][-1]]))
+    return (tc >= band["t_ps"] - GATE_BEFORE * irf_fwhm_ps) & (tc <= end)
+
+
+def line_free(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, centers=None, *,
+              k_cut=K_CUT, half=FREE_HALF, min_half=FREE_MIN_HALF, mu=FREE_MU, stop=None):
+    """The scatter with no line shape assumed.
+
+    Within max(``min_half`` nm, ``half`` x FWHM) of each band's centre
+    (``centers``, e.g. line_fit's, else the bands'), and around the pulse
+    (the gate of line_fit, any band's), each delay's scatter x >= 0 is the
+    non-negative least-squares fit of sharp(x) to the map's sharp part
+    (split_sharp at ``k_cut``) plus mu x |high-pass| x the second
+    differences of x (zero outside the windows). -> dict:
+
+    S (n_w x n_t), 0 outside the windows and the gate, NaN on masked rows;
+    support (n_w, bool); windows [(lo, hi) nm]; gate (n_t, bool); warnings
+    """
+    from scipy.optimize import nnls
+    D = np.asarray(D, float)
+    wls = np.asarray(wls, float)
+    t_edges = np.asarray(t_edges, float)
+    if not bands:
+        raise FitInputError("There is no band to fit.")
+    step = _step(wls)
+    _, Y = split_sharp(D, wls, k_cut)
+    rows = np.isfinite(Y).all(axis=1)
+    n = wls.size
+    centers = [b["center_nm"] for b in bands] if centers is None else list(centers)
+    sup = np.zeros(n, bool)
+    windows = []
+    for b, c in zip(bands, centers):
+        h = max(min_half, half * b.get("fwhm_nm", min_half))
+        sup |= np.abs(wls - c) <= h
+        windows.append((c - h, c + h))
+    sup &= rows
+    idx = np.nonzero(sup)[0]
+    if idx.size == 0:
+        raise FitInputError("No band lies within the map's wavelengths.")
+    H = _detrend_high(np.eye(n), wls, k_cut)[np.ix_(rows, idx)]
+    pos = {i: k for k, i in enumerate(idx)}
+    R = []
+    for i in range(n):
+        if not any(j in pos for j in (i - 1, i, i + 1)):
+            continue
+        r = np.zeros(idx.size)
+        for d, w in ((-1, 1.0), (0, -2.0), (1, 1.0)):
+            if i + d in pos:
+                r[pos[i + d]] += w
+        R.append(r)
+    R = np.array(R)
+    M = np.vstack([H, np.sqrt(mu) * np.linalg.norm(H, 2) * R])
+    gate = np.zeros(D.shape[1], bool)
+    for b in bands:
+        gate |= _gate_of(t_edges, b, irf_fwhm_ps, profile)
+    S = np.zeros_like(D)
+    z = np.zeros(R.shape[0])
+    for t in np.nonzero(gate)[0]:
+        if stop is not None and stop.is_set():
+            raise FitInputError("Stopped.")
+        S[idx, t] = nnls(M, np.concatenate([Y[rows, t], z]), maxiter=50 * idx.size)[0]
+    S[~np.isfinite(D).all(axis=1)] = np.nan
+    warnings = []
+    if step > MAX_STEP_NM:
+        warnings.append(f"the curves are {step:g} nm apart: too little of a line is left above k_c "
+                        f"(above {MAX_STEP_NM:g} nm this was found to fail) - use the global fit")
+    return {"S": S, "support": sup, "windows": windows, "gate": gate, "warnings": warnings}
+
+
+def map_piece(S, wls_rec, t_edges_rec, rows=None):
+    """A part of a scatter map to keep in the model: its wavelength rows
+    (record nm), the bin centres (record ps), counts per bin of width dt."""
+    S = np.nan_to_num(np.asarray(S, float))
+    keep = np.any(S != 0, axis=1) if rows is None else np.asarray(rows, bool)
+    tc = 0.5 * (np.asarray(t_edges_rec[:-1]) + np.asarray(t_edges_rec[1:]))
+    w = np.asarray(wls_rec, float)[keep]
+    o = np.argsort(w)
+    return {"map_wl": w[o], "map_t": tc, "map_S": S[keep][o],
+            "map_dt": float(np.median(np.diff(t_edges_rec)))}
+
+
+def piece_map(piece, wls_rec, t_edges_rec):
+    """A stored map_piece on another grid: read off at the new wavelengths
+    (only between neighbouring stored rows: no line is spread over a gap)
+    and bin centres, linear between stored points, scaled by the new bin
+    width over the stored one; 0 outside."""
+    from scipy.interpolate import RegularGridInterpolator
+    wl, t, S = piece["map_wl"], piece["map_t"], np.asarray(piece["map_S"], float)
+    wls_rec = np.asarray(wls_rec, float)
+    tc = 0.5 * (np.asarray(t_edges_rec[:-1]) + np.asarray(t_edges_rec[1:]))
+    out = np.zeros((wls_rec.size, tc.size))
+    if wl.size == 0:
+        return out
+    if wl.size == 1:
+        near = np.abs(wls_rec - wl[0]) < 1e-6
+        out[near] = np.interp(tc, t, S[0], left=0.0, right=0.0)
+    else:
+        f = RegularGridInterpolator((wl, t), S, bounds_error=False, fill_value=0.0)
+        W, T = np.meshgrid(wls_rec, tc, indexing="ij")
+        out = f(np.stack([W.ravel(), T.ravel()], 1)).reshape(W.shape)
+        gap = 1.5 * float(np.median(np.diff(wl)))
+        j = np.searchsorted(wl, wls_rec)
+        lo, hi = wl[np.clip(j - 1, 0, wl.size - 1)], wl[np.clip(j, 0, wl.size - 1)]
+        out[(hi - lo) > gap] = 0.0
+    return out * float(np.median(np.diff(t_edges_rec))) / piece["map_dt"]

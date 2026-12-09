@@ -71,7 +71,7 @@ export TCL_LIBRARY="$BASE/tcl/tcl8.6" TK_LIBRARY="$BASE/tcl/tk8.6" PYTHONIOENCOD
 
 ## 측정 파일 없이 도는 시험
 
-`test_scatter.py`는 합성 `.phu`를 스스로 만들어 산란 모델, 밴드 종류(SC-10), FFT 보기가 쓰는 시간축 산란 지수와 파장축 sharp 성분·시간 모양(SC-12), λ-FFT line fit의 제거·중심 찾기·간격 경고(SC-13), 용매 데이터베이스, `TRESModel`의 산란 제거, Scatter 창(SC-7, Tk 화면이 있을 때)을 확인합니다. `samples.json`이 필요 없고, 데이터베이스는 임시 폴더에 씁니다(`TCSPC_SOLVENT_DB`).
+`test_scatter.py`는 합성 `.phu`를 스스로 만들어 산란 모델, 밴드 종류(SC-10), FFT 보기가 쓰는 시간축 산란 지수와 파장축 sharp 성분·시간 모양(SC-12), λ-FFT line fit의 제거·중심 찾기·간격 경고와 free 선 모양·지도 조각 저장(SC-13), 용매 데이터베이스, `TRESModel`의 산란 제거, Scatter 창(SC-7, Tk 화면이 있을 때)을 확인합니다. `samples.json`이 필요 없고, 데이터베이스는 임시 폴더에 씁니다(`TCSPC_SOLVENT_DB`).
 
 `test_solvent.py`도 합성 `.phu`(시료와 같은 격자의 용매)로 돌고, 데이터베이스는 임시 폴더(`TCSPC_DATA_BASE`)에 씁니다.
 

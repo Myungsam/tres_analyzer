@@ -9,7 +9,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 
 이 문서는 프로그램의 구성 요소와 그 사이의 데이터 흐름을 설명한다. 모든 다이어그램 아래에는 같은 내용을 표로 다시 적었다.
 
-- 대상: `tcspc_analysis/` 패키지 (파일 46개, 14,831줄)
+- 대상: `tcspc_analysis/` 패키지 (파일 46개, 14,989줄)
 - 실행: 프로젝트 폴더에서 `python -m tcspc_analysis [file.phu]`, 또는 같은 일을 하는 스크립트 `run_tcspc_analysis.py`
 - GUI: Tkinter(ttk) + matplotlib(TkAgg 백엔드)
 
@@ -34,10 +34,10 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `solvent_fft.py` | 219 | 용매 옮기기와 FFT: 시간·파장 방향의 Fourier shift(끝값으로 채워 감싸 돌지 않게), 복소 FFT(시간축, 파장축), 이동·크기 최소제곱 맞춤, 용매 자리에 남은 RMS | `shift_time`, `shift_wavelength`, `moved_solvent`, `time_spectrum`, `wavelength_spectrum`, `fit_move_scale`, `residual_in_solvent`, `solvent_model` |
 | `solvent_db.py` | 326 | 용매 데이터베이스(`data_base/solvent`): 레코드(.phu 사본 + 시간축·파장축 복소 FFT .npz) 찾기, 시료에 맞는 레코드 고르기(들뜸 파장, 이름, 같은 격자 먼저; 다른 격자는 `regrid` 표시), Save solvent(메모리 `SESSION`과 폴더) | `Entry`, `scan`, `candidates`, `save_solvent`, `fft_record`, `read_fft`, `data_base_dir`, `solvent_dir`, `SESSION` |
 | `solvent_grid.py` | 178 | 다른 격자(시간 해상도·bin 수·파장 간격)의 용매를 시료 격자로 변환: 누적합을 단조 3차(PCHIP)로 읽어 시간 bin마다 counts 보존, 파장은 이웃 두 곡선의 직선 보간, IRF는 IRF로, 기록이 짧으면 배경으로 채움, 파장 범위 밖은 0 | `regrid_solvent`, `regrid_problems`, `rebin_time`, `interp_wavelength` |
-| `scatter_lfft.py` | 357 | 파장축 FFT로 본 산란: 스펙트럼마다 넓은 발광(낮은 k)과 좁은 선(높은 k)을 나누고, 밴드의 시간 모양을 시간 모델 없이 재서 IRF 모양과 비교(FFT 보기에서 보는 용도). Scatter 창 Method λ-FFT line fit의 계산: 맞춘 밴드 선 모양을 높은 k에서 스펙트럼에 맞춰 지연 시간마다 count를 재고 선 중심을 다듬어 뺌 | `split_sharp`, `lambda_fft`, `band_time_shapes`, `line_fit`, `sharp_left` |
+| `scatter_lfft.py` | 482 | 파장축 FFT로 본 산란: 스펙트럼마다 넓은 발광(낮은 k)과 좁은 선(높은 k)을 나누고, 밴드의 시간 모양을 시간 모델 없이 재서 IRF 모양과 비교(FFT 보기에서 보는 용도). Scatter 창 Method λ-FFT line fit의 계산: 맞춘 밴드 선 모양을 높은 k에서 스펙트럼에 맞춰 지연 시간마다 count를 재고 선 중심을 다듬어 뺌 | `split_sharp`, `lambda_fft`, `band_time_shapes`, `line_fit`, `line_free`, `sharp_left`, `map_piece`, `piece_map` |
 | `pca.py` | 114 | 지도의 주성분 분석(PCA): 지연 시간을 관측, 파장을 변수로 평균 스펙트럼을 빼고 파장마다 평균 count의 제곱근으로 나눈(Poisson 척도) 뒤 SVD. 성분 스펙트럼(loading), 시간 변화(score), 설명량, 측정 count 잡음만으로 모의한 잡음 경계와 그 위의 성분 수(본 화면 PCA 보기와 Global analysis의 성분 수 제안) | `tres_pca`, `noise_edge` |
 | `nmf.py` | 397 | 지도의 비음수 행렬 분해(NMF): 음수를 0으로 둔 지도를 스펙트럼 × 시간 모양(모두 ≥ 0)으로 나눔. Poisson deviance(KL) 최소화, 지연 시간은 1000개 이하로 묶어 더함, 시작값 4개(고정 seed)를 돌려 가장 좋은 것에 나머지 성분을 맞춰 일치도를 냄(NMF 보기). Scatter 창 Method NMF의 산란 찾기: 사전 트리거 배경 빼기, IRF 고정 성분·희소성 선택, 시간 FWHM과 뾰족한 선으로 산란 성분 고르기, 저장한 성분을 다른 격자에 다시 만들기 | `tres_nmf`, `nmf_kl`, `nmf_kl_fixed`, `nmf_scatter`, `sharp_lines`, `component_map` |
-| `model.py` | 491 | 모델: TRES 데이터의 리비닝, 자르기, solvent 차감(파장·시간으로 옮긴 solvent), 마스크, 산란 제거, 배경 제거. solvent 파일 호환성 검사, 지도의 파장 축 배치 | `TRESModel`, `solvent_mismatch`, `wavelength_grid`, `BG_WINDOW_PS` |
+| `model.py` | 496 | 모델: TRES 데이터의 리비닝, 자르기, solvent 차감(파장·시간으로 옮긴 solvent), 마스크, 산란 제거, 배경 제거. solvent 파일 호환성 검사, 지도의 파장 축 배치 | `TRESModel`, `solvent_mismatch`, `wavelength_grid`, `BG_WINDOW_PS` |
 | `theme.py` | 238 | 색상 상수(버튼 역할 색 포함), 이름 붙인 글꼴, ttk 테마와 역할별 버튼 스타일, 그림 축 꾸미기, 화면 배율 처리 | `apply_theme`, `shade_wl_masks`, `style_plot_ax`, `preview_norm_cmap`, `dpi_aware`, `ui_scale`, `px`, `scaled_geometry`, `ROLES`, `UI_FONT`, `FIXED_FONT` |
 | `ui.py` | 202 | 창들이 함께 쓰는 위젯 조각: 역할 색 버튼, 제목 있는 묶음, 화살표로 값을 바꾸는 숫자 칸, 그림 도구 막대 | `button`, `group`, `spin`, `NavToolbar`, `attach_toolbar` |
 | `flim.py` | 566 | FLIM PTU 처리(T3 레코드 읽기, 픽셀별 감쇠 큐브, 이미지 계산, GPU 감지)와 FLIM 탭 화면 | `load_ptu_records`, `process_records_cpu`, `process_records_gpu`, `compute_intensity`, `compute_lifetime_map`, `detect_gpu`, `start_gpu_detection`, `FLIMViewer` |
@@ -53,7 +53,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `dialogs/kinetics.py` | 411 | Kinetics 창 | `KineticsDialog` |
 | `dialogs/global_analysis.py` | 543 | Global analysis 창 | `GlobalAnalysisDialog` |
 | `dialogs/scatter_nmf.py` | 331 | Scatter 창의 일부: Method NMF(설정 묶음, 작업 스레드 실행, 보고서, W·H·특이값 그림, 성분을 모델에 저장하는 Apply) | `_ScatterNMF` |
-| `dialogs/scatter_lfit.py` | 149 | Scatter 창의 일부: Method λ-FFT line fit(설정 묶음, global fit 뒤에 `line_fit`, 두 방법을 나란히 적은 보고서, 밴드마다 선 모양과 잰 시간 모양을 모델에 저장하는 Apply) | `_ScatterLFit`, `LFIT_METHOD` |
+| `dialogs/scatter_lfit.py` | 177 | Scatter 창의 일부: Method λ-FFT line fit(설정 묶음, global fit 뒤에 `line_fit`, 두 방법을 나란히 적은 보고서, 밴드마다 선 모양과 잰 시간 모양을 모델에 저장하는 Apply) | `_ScatterLFit`, `LFIT_METHOD` |
 | `dialogs/scatter.py` | 782 | Scatter 창: 밴드 찾기·불러오기, 산란 피팅, 밴드 종류 표시, 지도에서 빼기, 용매 데이터베이스 저장·삭제 | `ScatterDialog`, `BandTable` |
 | `viewer_figure.py` | 964 | TRES 탭의 일부: 그림(지도, decay, spectrum, steady state, 컬러바)을 그리는 일과 마우스 조작(커서, 고정, 확대 사각형) | `_MapFigure` |
 | `viewer_export.py` | 470 | TRES 탭의 일부: 지도 그림, TRES·pin CSV(각각 `.opju`용으로 임시 저장), 저장 창의 시작 폴더(`_save_dir`), 피팅 창의 내보내기가 거치는 경로, opju dataset info 창 열기 | `_Export`, `CSV_NUMBER` |
@@ -77,7 +77,7 @@ TCSPC_analysis는 PicoQuant PicoHarp 300 TCSPC 장비의 측정 파일을 후처
 | `scatter_lfft.py` | `fitting.py`, `scatter.py` |
 | `pca.py` | `fitting.py` |
 | `nmf.py` | `fitting.py` |
-| `model.py` | `util.py`, `nmf.py`, `scatter.py`, `solvent_fft.py` |
+| `model.py` | `util.py`, `nmf.py`, `scatter.py`, `scatter_lfft.py`, `solvent_fft.py` |
 | `solvent_fft.py` | `model.py` |
 | `solvent_db.py` | `paths.py`, `phu.py`, `solvent_grid.py` |
 | `solvent_grid.py` | `solvent_db.py` |
@@ -583,8 +583,9 @@ Method를 `λ-FFT line fit (bands)`로 두면 global fit의 밴드·제약·발�
 | 중심 | 밴드마다 차례로, 두 번 돌며 ±1.5 nm(0.1 nm 간격) 안에서 sharp 잔차가 가장 작은 이동을 고름 |
 | 빼기 | S = Σ 선 모양 × a(t). 펄스 근처(t − 3 IRF FWHM ~ max(t + 4 FWHM, 맞춘 시간 모양이 봉우리의 1 %로 떨어지는 곳)) 밖의 a는 0. Apply는 밴드마다 선 모양(기록 nm, 0.2 nm 간격)과 a(t)를 `nmf_w`/`nmf_h` 항목(`source: "lfft"`, 종류는 rayleigh·raman·instrument 그대로)으로 저장하고 `scatter_model`이 `component_map`으로 다시 만듦. 데이터베이스 저장은 global fit 결과로만 |
 | 보고서 | global fit 보고서 아래에 밴드마다 중심 이동, a(t)와 IRF 모양의 상관, 제거율(λ-FFT / global, `removal_quality`), 남은 sharp 성분(`sharp_left`: 발광 모델 없이 펄스 동안 선 자리의 고역 성분이 얼마나 남았는지, 100 % 넘으면 과다 제거) |
+| Line shape free | `line_free`: line fit이 다듬은 중심에서 ±max(4 nm, 2 FWHM) 창 안에만 0 이상인 산란 x를 두고, 펄스 근처의 지연 시간마다 x의 sharp 성분이 지도의 sharp 성분(선 봉우리와 양옆의 음의 골)과 같도록 NNLS로 구함(2차 차분 벌점 mu = 0.01 × 고역 필터의 최대 특이값). 창 밖의 골이 x의 넓이를 정함. 선 모양 가정 없음. Apply는 밴드마다(가장 가까운 중심의 행) 지도 조각(`map_piece`: 기록 nm·ps, bin 폭)으로 저장하고 `scatter_model`이 `piece_map`(이웃 행 사이 직선 보간, bin 폭 비)으로 다시 만듦. 보고서는 fitted / free / global 세 방법을 나란히 |
 | 경고 | 곡선 간격 3 nm 초과(`MAX_STEP_NM`), 중심이 이동 범위 끝에 닿음, a(t)가 펄스를 따르지 않음(상관 0.9 미만), 지도 밖 밴드는 빼고 맞춤 |
-| 실측(2026-12-09) | 실제 toluene 405 산란 + 알려진 발광의 합성 지도: instrument 89 %, Rayleigh 88–92 %, Raman 74–83 % 복원, 발광 손실 0(global fit 77 / 91 / 38–81 %, NMF 48–83 / 87–94 / 0–53 %). 중심이 1 nm 어긋나면 다듬기 없이 66–79 %, 다듬으면 75–92 %. naphophen(2 nm 간격): 남은 sharp 성분 instrument 13 %, Rayleigh 8 %, Raman 27 %(global fit 20 / 14 / 147 %, Raman 과다 제거). Salophen(5 nm 간격)은 Raman a(t)가 IRF와 반대(상관 −0.99)로 실패. 선 옆에 폭 12 nm 이하의 발광 구조가 있으면 그것을 산란으로 잡음(폭 20 nm 이상은 문제 없음) |
+| 실측(2026-12-09) | 실제 toluene 405 산란 + 알려진 발광의 합성 지도: instrument 89 %, Rayleigh 88–92 %, Raman 74–83 % 복원, 발광 손실 0(global fit 77 / 91 / 38–81 %, NMF 48–83 / 87–94 / 0–53 %). 중심이 1 nm 어긋나면 다듬기 없이 66–79 %, 다듬으면 75–92 %. naphophen(2 nm 간격): 남은 sharp 성분 instrument 13 %, Rayleigh 8 %, Raman 27 %(global fit 20 / 14 / 147 %, Raman 과다 제거). Salophen(5 nm 간격)은 Raman a(t)가 IRF와 반대(상관 −0.99)로 실패. 선 옆에 폭 12 nm 이하의 발광 구조가 있으면 그것을 산란으로 잡음(폭 20 nm 이상은 문제 없음). free: 같은 합성 지도에서 Rayleigh 98.6 %, Raman 78–89 % 복원, 남은 sharp 성분 naphophen 2 / 1 / 34 %, toluene 2 / 1 / 5 %(fitted 13 / 8 / 27, 8 / 10 / 12 %), 뺀 스펙트럼이 0 아래로 내려가지 않음. 5 nm 간격에서는 free도 Rayleigh 1 %만 뺌. 선 중심의 1·2차 미분 항(지연 시간별 이동·폭)을 더하는 방법은 0–2 %p만 나아져 넣지 않음 |
 
 #### Scatter 창의 Method NMF
 
