@@ -58,7 +58,7 @@ class _ScatterLFit:
         self.var_lf_shape = tk.StringVar(value=LINE_SHAPES[0])
         ttk.Combobox(fr, textvariable=self.var_lf_shape, values=LINE_SHAPES, width=22,
                      state="readonly").pack(side="left", padx=(4, 0))
-        self.var_lf_gate = tk.BooleanVar(value=True)
+        self.var_lf_gate = tk.BooleanVar(value=False)
         ttk.Checkbutton(g, text="Counts only around the pulse (0 elsewhere)",
                         variable=self.var_lf_gate).pack(anchor="w")
         if coarse:              # the bands come from the global fit above
@@ -92,7 +92,7 @@ class _ScatterLFit:
         if free:
             inside = [j for j, x in enumerate(lf["inside"]) if x]
             fr = line_free(D, wls, edges, [bands[j] for j in inside], fw, profile,
-                           [lf["centers"][j] for j in inside], k_cut=kc)
+                           [lf["centers"][j] for j in inside], k_cut=kc, gate=gate)
             lf["free"] = fr
             maps["free"] = fr["S"]
         lf["shape"] = "free" if free else "fitted"

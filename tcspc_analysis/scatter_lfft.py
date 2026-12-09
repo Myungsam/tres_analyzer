@@ -380,12 +380,12 @@ def _gate_of(t_edges, band, irf_fwhm_ps, profile):
 
 
 def line_free(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, centers=None, *,
-              k_cut=K_CUT, half=FREE_HALF, min_half=FREE_MIN_HALF, mu=FREE_MU, stop=None):
+              k_cut=K_CUT, half=FREE_HALF, min_half=FREE_MIN_HALF, mu=FREE_MU, gate=True, stop=None):
     """The scatter with no line shape assumed.
 
     Within max(``min_half`` nm, ``half`` x FWHM) of each band's centre
-    (``centers``, e.g. line_fit's, else the bands'), and around the pulse
-    (the gate of line_fit, any band's), each delay's scatter x >= 0 is the
+    (``centers``, e.g. line_fit's, else the bands'), and with ``gate`` only
+    around the pulse (the gate of line_fit, any band's; else every delay), each delay's scatter x >= 0 is the
     non-negative least-squares fit of sharp(x) to the map's sharp part
     (split_sharp at ``k_cut``) plus mu x |high-pass| x the second
     differences of x (zero outside the windows). -> dict:
@@ -427,9 +427,12 @@ def line_free(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, centers=None, *
         R.append(r)
     R = np.array(R)
     M = np.vstack([H, np.sqrt(mu) * np.linalg.norm(H, 2) * R])
-    gate = np.zeros(D.shape[1], bool)
+    on = np.zeros(D.shape[1], bool)
     for b in bands:
-        gate |= _gate_of(t_edges, b, irf_fwhm_ps, profile)
+        on |= _gate_of(t_edges, b, irf_fwhm_ps, profile)
+    if not gate:
+        on[:] = True
+    gate = on
     S = np.zeros_like(D)
     z = np.zeros(R.shape[0])
     for t in np.nonzero(gate)[0]:
