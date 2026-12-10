@@ -20,7 +20,8 @@ SC-12 the FFT views' numbers: the time-axis scatter index (the pulse-shaped part
       time shapes without a time model, a line that lasts shows late counts)
 SC-13 the lambda-FFT line fit (Method of the Scatter window): on 2 nm curves it takes the lines out, leaves a
       broad emission, finds centres put 1 nm off; on 5 nm curves it warns; bands outside the map are left out;
-      the free line shape (line_free) on a line that is not a Gaussian; a stored map piece on another grid
+      the free line shape (line_free) on a line that is not a Gaussian; a stored map piece on another grid;
+      a weak Raman line tied to the Rayleigh line's time shape (c, dt, gamma found; closer than untied)
 SC-7  the window (needs Tk and a display): detect, fit, save, load, apply, switch off in the main window
 """
 import os
@@ -530,6 +531,34 @@ if section("SC-13"):
     check("a time range given in ps: nothing taken outside it, inside as without one",
           not rw["S"][:, out_].any() and not fw_["S"][:, out_].any()
           and np.allclose(rw["S"][:, ~out_], r["S"][:, ~out_]) and fw_["S"][:, ~out_].any())
+    # a weak Raman line 60 ps later than the Rayleigh line, its pulse ~ the Rayleigh pulse^0.85 (the
+    # Rayleigh peak flattened, as measured), under an emission 1000 x stronger: tied to the Rayleigh counts
+    gR = sc.band_time(edges, PEAK, 300.0)
+    gM = np.interp(t - 60.0, t, gR ** 0.85)
+    gM /= gM.sum()
+    St = 1e6 * np.outer(sc.band_spectrum(w, EXC, 4.0), gR) + 1e3 * np.outer(sc.band_spectrum(w, RAMAN, 5.0), gM)
+    em_t = np.where(t > PEAK, np.exp(-(t - PEAK) / 1500.0), 0.0)
+    em_t = np.convolve(em_t, gR / gR.sum())[:t.size]
+    Fw = 1e6 * np.outer(np.exp(-0.5 * ((w - RAMAN - 15.0) / 40.0) ** 2), em_t / em_t.sum())
+    errs = {}
+    near_m = (np.abs(w - RAMAN) <= 8)[:, None] & pulse[None, :]
+    Sm = 1e3 * np.outer(sc.band_spectrum(w, RAMAN, 5.0), gM)
+    for k in range(3):
+        Dw = rng.poisson(St + Fw).astype(float)
+        for tie in ((), ("raman",)):
+            rr_ = lf.line_fit(Dw, w, edges, bands, 300.0, refine_nm=0, gate=False, tie=tie)
+            ff_ = lf.line_free(Dw, w, edges, bands, 300.0, gate=False,
+                               tied={j: rr_["a"][j] for j in rr_["ties"]})
+            Sr = rr_["S"] - rr_["lines"][:, :1] @ rr_["a"][:1]          # the Raman line's part
+            for name, S_ in (("fitted", Sr), ("free", ff_["S"] * (np.abs(w - RAMAN) <= 12)[:, None])):
+                errs.setdefault((name, bool(tie)), []).append(np.abs(S_ - Sm)[near_m].sum() / Sm[near_m].sum())
+        tw = rr_["ties"].get(1, {})
+    e = {k: float(np.mean(v)) for k, v in errs.items()}
+    check("weak Raman line tied to the Rayleigh line: c > 0, dt within 40 ps of 60, gamma below 1",
+          tw and tw["c"] > 0 and abs(tw["dt_ps"] - 60.0) < 40 and tw["gamma"] < 1.0, tw)
+    check("... closer to the true line than untied, fitted and free (error x 0.7 or less)",
+          e[("fitted", True)] < 0.7 * e[("fitted", False)] and e[("free", True)] < 0.7 * e[("free", False)], e)
+    print("      (Raman error, untied / tied: fitted %.2f / %.2f, free %.2f / %.2f)" % (e[("fitted", False)], e[("fitted", True)], e[("free", False)], e[("free", True)]))
     check("a band outside the map is left out, the rest fitted as before",
           r3["inside"] == [True, True, False] and not r3["a"][2].any()
           and np.allclose(r3["S"], r["S"]), r3["warnings"])
@@ -791,8 +820,9 @@ if section("SC-7"):
                     w.run_fit()
                     ok = wait(lambda: not w._running) and w._last is not None and "free" in w._last["lfit"]
                     txt = w.txt.get("1.0", "end")
-                    check("λ-FFT, free line shape: runs and reports the three methods",
-                          ok and "line shape free subtracted" in txt and "global" in txt, txt[-1200:])
+                    check("λ-FFT, free line shape: runs and reports the three methods, the Raman line tied",
+                          ok and "line shape free subtracted" in txt and "global" in txt
+                          and "follows band" in txt, txt[-1200:])
                     if ok:
                         tt = w._last["_times"]
                         far_ = (tt < t_pk - 500) | (tt > t_pk + 900)

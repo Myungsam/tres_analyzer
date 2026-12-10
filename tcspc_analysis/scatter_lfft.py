@@ -225,6 +225,11 @@ def band_time_shapes(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, *,
 
 
 
+TIE_KINDS = ("raman",)  # line_fit / line_free: these follow the Rayleigh line's time shape
+TIE_DT = 0.5           # ... moved in time by up to this many IRF FWHM
+TIE_GAMMA = tuple(np.round(np.arange(0.6, 1.001, 0.025), 3))   # ... and raised to one of these powers
+
+
 MAX_STEP_NM = 3.0     # line_fit warns on a coarser curve spacing
 REFINE_NM = 1.5       # line_fit moves each centre by up to this much ...
 REFINE_STEP_NM = 0.1  # ... in steps of this, two passes over the bands
@@ -236,7 +241,8 @@ def _line_matrix(wls, bands, shifts):
 
 
 def line_fit(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, *,
-             k_cut=K_CUT, refine_nm=REFINE_NM, step_nm=REFINE_STEP_NM, gate=True, stop=None):
+             k_cut=K_CUT, refine_nm=REFINE_NM, step_nm=REFINE_STEP_NM, gate=True, tie=TIE_KINDS,
+             stop=None):
     """The scatter of ``bands`` measured from the sharp part of the map.
 
     D        (n_w x n_t) counts, background off; NaN rows (masked) left out
@@ -250,12 +256,19 @@ def line_fit(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, *,
     ``gate`` a(t) is 0 outside t_ps - 3 IRF FWHM ... the later of t_ps + 4
     IRF FWHM and where the band's fitted profile falls below 1 % of its peak
     (only noise is there); ``gate`` = (lo, hi), ps of record time: 0
-    outside that range, for every band. -> dict:
+    outside that range, for every band. With ``tie`` (band kinds, default
+    Raman) a band of those kinds follows the strongest Rayleigh band of the
+    same map: a(t) = c x a_Rayleigh(t - dt)^gamma, c, dt (within +-TIE_DT
+    IRF FWHM) and gamma fitted to the sharp part of the whole map
+    (_tie_to_rayleigh, _fit_c_dt).
+    A weak line's own a(t) is mostly noise; the Rayleigh line's is measured
+    with thousands of times the counts. -> dict:
 
     S (n_w x n_t) the scatter, NaN on masked rows;  a (n_b x n_t), 0 for a
     band outside the map (inside: per band);
     lines (n_w x n_b);  shifts (nm, per band);  centers (nm);
     corr (per band: a(t) against its fitted profile over the gate);
+    ties {band index: {"to": Rayleigh band index, "c", "dt_ps", "gamma"}};
     step (curve spacing, nm);  k_cut;  warnings
     """
     D = np.asarray(D, float)
@@ -300,6 +313,9 @@ def line_fit(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, *,
     a = np.zeros((len(bands), D.shape[1]))
     a[use] = np.linalg.lstsq(A, Y, rcond=None)[0]                   # (n_b, n_t)
     tc = 0.5 * (t_edges[:-1] + t_edges[1:])
+    ties = {}
+    if tie:
+        a, ties = _tie_to_rayleigh(a, A, Y, use, bands, tc, irf_fwhm_ps, tie)
     corr = []
     for j, b in enumerate(bands):
         g = band_time(t_edges, b["t_ps"], b["width_ps"], profile)
@@ -335,9 +351,85 @@ def line_fit(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, *,
             warnings.append(f"band {j + 1} ({b['center_nm']:.1f} nm): its counts a(t) do not follow the "
                             f"pulse (correlation {corr[j]:.2f}) - not a scatter line, or too weak")
     shifts = [round(d, 2) for d in shifts]
-    return {"S": S, "a": a, "lines": L, "shifts": shifts, "inside": [bool(x) for x in inside],
+    return {"S": S, "a": a, "lines": L, "shifts": shifts, "inside": [bool(x) for x in inside], "ties": ties,
             "centers": [b["center_nm"] + d for b, d in zip(bands, shifts)],
             "corr": corr, "step": step, "k_cut": float(k_cut), "warnings": warnings}
+
+
+def _delayed(x, tc, dt):
+    """x(t - dt) on the bin centres tc (straight lines between bins, 0 outside)."""
+    return np.interp(tc - dt, tc, x, left=0.0, right=0.0)
+
+
+def _rayleigh_of(bands, a_or_use, kinds):
+    """(index of the strongest Rayleigh band among ``a_or_use``, indices of
+    the bands of ``kinds``) or (None, [])."""
+    ray = [j for j in a_or_use if bands[j].get("kind") == "rayleigh"]
+    if not ray:
+        return None, []
+    r = max(ray, key=lambda j: bands[j].get("amp", 0.0))
+    return r, [j for j in a_or_use if j != r and bands[j].get("kind") in kinds]
+
+
+def _shaped(ref, tc, gamma, dt):
+    """max(ref, 0) ** gamma, moved by dt."""
+    return _delayed(np.clip(ref, 0.0, None) ** gamma, tc, dt)
+
+
+def _fit_c_dt(resid, col, ref, tc, irf_fwhm_ps):
+    """c, dt, gamma minimising |resid - c col (x) ref(t - dt)^gamma|^2 (col: a
+    line's sharp part, resid: the sharp map less every other line). gamma
+    (TIE_GAMMA) because the Rayleigh line's own pulse is flattened at its
+    peak: on the toluene 405 nm solvent the Raman counts over the Rayleigh
+    counts were 0.009 at the Rayleigh peak and 0.014 - 0.027 on its sides,
+    and ref^0.85 followed the Raman line 3 x closer than ref (left 0.33 %
+    of its counts squared, against 0.94 %; a Gaussian blur of ref: 0.60 %).
+    dt on a grid of 1/50 IRF FWHM (at least one bin) within +-TIE_DT IRF
+    FWHM."""
+    proj = col @ resid / float(col @ col)          # the line's own counts per delay
+    step = max(float(np.median(np.diff(tc))), irf_fwhm_ps / 50.0)
+    best = (0.0, 0.0, 1.0, -1.0)
+    for gamma in TIE_GAMMA:
+        for dt in np.arange(-TIE_DT * irf_fwhm_ps, TIE_DT * irf_fwhm_ps + 1e-9, step):
+            x = _shaped(ref, tc, gamma, dt)
+            xx = float(x @ x)
+            if xx <= 0:
+                continue
+            c = float(proj @ x) / xx
+            gain = c * c * xx                       # what the fit takes out of |resid|^2 / |col|^2
+            if gain > best[3]:
+                best = (c, float(dt), float(gamma), gain)
+    return best[:3]
+
+
+def _tie_to_rayleigh(a, A, Y, use, bands, tc, irf_fwhm_ps, kinds):
+    """line_fit: the bands of ``kinds`` re-fitted as c x a_Rayleigh(t - dt),
+    then the other bands again with those fixed (twice round)."""
+    r, tied = _rayleigh_of(bands, use, kinds)
+    if r is None or not tied:
+        return a, {}
+    col = {j: A[:, use.index(j)] for j in use}
+    free = [j for j in use if j not in tied]
+    Af = np.column_stack([col[j] for j in free])
+    ties = {}
+    for _ in range(2):
+        for j in tied:
+            others = sum(np.outer(col[k], a[k]) for k in use if k != j)
+            c, dt, gamma = _fit_c_dt(Y - others, col[j], a[r], tc, irf_fwhm_ps)
+            ties[j] = {"to": r, "c": c, "dt_ps": dt, "gamma": gamma}
+            a[j] = c * _shaped(a[r], tc, gamma, dt)
+        rest = Y - sum(np.outer(col[j], a[j]) for j in tied)
+        a[free] = np.linalg.lstsq(Af, rest, rcond=None)[0]
+    for j in tied:                                  # follow the final Rayleigh counts
+        a[j] = ties[j]["c"] * _shaped(a[r], tc, ties[j]["gamma"], ties[j]["dt_ps"])
+    bad = [j for j in tied if not ties[j]["c"] > 0]
+    if bad:                                         # no such line here: its own a(t) again
+        for j in bad:
+            del ties[j]
+        a[use] = np.linalg.lstsq(A, Y, rcond=None)[0]
+        for j in ties:
+            a[j] = ties[j]["c"] * _shaped(a[r], tc, ties[j]["gamma"], ties[j]["dt_ps"])
+    return a, ties
 
 
 def _detrend_high(L, wls, k_cut):
@@ -383,7 +475,8 @@ def _gate_of(t_edges, band, irf_fwhm_ps, profile):
 
 
 def line_free(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, centers=None, *,
-              k_cut=K_CUT, half=FREE_HALF, min_half=FREE_MIN_HALF, mu=FREE_MU, gate=True, stop=None):
+              k_cut=K_CUT, half=FREE_HALF, min_half=FREE_MIN_HALF, mu=FREE_MU, gate=True, tied=None,
+              stop=None):
     """The scatter with no line shape assumed.
 
     Within max(``min_half`` nm, ``half`` x FWHM) of each band's centre
@@ -392,7 +485,11 @@ def line_free(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, centers=None, *
     record time: that range; else every delay), each delay's scatter x >= 0 is the
     non-negative least-squares fit of sharp(x) to the map's sharp part
     (split_sharp at ``k_cut``) plus mu x |high-pass| x the second
-    differences of x (zero outside the windows). -> dict:
+    differences of x (zero outside the windows). ``tied``: {band index: its
+    time shape h(t)} (line_fit's a(t) of a band tied to the Rayleigh line):
+    that band's window is one spectrum s >= 0 times h(t), s fitted to all
+    delays at once (NNLS of the sharp map, less the other windows, projected
+    on h), then the other windows again per delay with it taken away. -> dict:
 
     S (n_w x n_t), 0 outside the windows and the gate, NaN on masked rows;
     support (n_w, bool); windows [(lo, hi) nm]; gate (n_t, bool); warnings
@@ -409,10 +506,11 @@ def line_free(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, centers=None, *
     n = wls.size
     centers = [b["center_nm"] for b in bands] if centers is None else list(centers)
     sup = np.zeros(n, bool)
-    windows = []
+    windows, own = [], []
     for b, c in zip(bands, centers):
         h = max(min_half, half * b.get("fwhm_nm", min_half))
-        sup |= np.abs(wls - c) <= h
+        own.append((np.abs(wls - c) <= h) & rows)
+        sup |= own[-1]
         windows.append((c - h, c + h))
     sup &= rows
     idx = np.nonzero(sup)[0]
@@ -442,10 +540,41 @@ def line_free(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, centers=None, *
     gate = on
     S = np.zeros_like(D)
     z = np.zeros(R.shape[0])
-    for t in np.nonzero(gate)[0]:
-        if stop is not None and stop.is_set():
-            raise FitInputError("Stopped.")
-        S[idx, t] = nnls(M, np.concatenate([Y[rows, t], z]), maxiter=50 * idx.size)[0]
+    T = np.nonzero(gate)[0]
+
+    def per_delay(cols, Yt):
+        Mc = M[:, cols]
+        for t in T:
+            if stop is not None and stop.is_set():
+                raise FitInputError("Stopped.")
+            S[idx[cols], t] = nnls(Mc, np.concatenate([Yt[:, t], z]), maxiter=50 * len(cols))[0]
+
+    Yr = Y[rows]
+    per_delay(np.arange(idx.size), Yr)
+    tied = {j: np.asarray(h, float) for j, h in (tied or {}).items() if own[j].any()}
+    if tied:
+        free_rows = np.zeros(n, bool)
+        for j in range(len(bands)):
+            if j not in tied:
+                free_rows |= own[j]
+        Ht = np.zeros_like(Yr)
+        for j, h in tied.items():
+            cols = np.nonzero(own[j][idx] & ~free_rows[idx])[0]
+            if cols.size == 0:
+                continue
+            others = np.setdiff1d(np.arange(idx.size), cols)
+            hg = np.where(gate, h, 0.0)
+            hh = float(hg @ hg)
+            if hh <= 0:
+                continue
+            rest = Yr - H[:, others] @ S[idx[others]]
+            sj = nnls(M[:, cols], np.concatenate([rest @ hg / hh, z]), maxiter=50 * cols.size)[0]
+            S[idx[cols]] = np.outer(sj, hg)
+            Ht += H[:, cols] @ S[idx[cols]]
+        fc = np.nonzero(free_rows[idx])[0]
+        S[idx[fc]] = 0.0
+        if fc.size:
+            per_delay(fc, Yr - Ht)
     S[~np.isfinite(D).all(axis=1)] = np.nan
     warnings = []
     if step > MAX_STEP_NM:

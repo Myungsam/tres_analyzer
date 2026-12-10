@@ -24,7 +24,7 @@ from tkinter import messagebox, ttk
 
 from ..scatter import band_line, removal_quality
 from ..scatter_lfft import (GATE_AFTER, GATE_BEFORE, K_CUT, MAX_STEP_NM, REFINE_NM, line_fit, line_free,
-                            map_piece, sharp_left)
+                            TIE_KINDS, map_piece, sharp_left)
 from ..theme import PIN, px
 from ..ui import group, spin
 from .common import fmt_ps, read_number
@@ -59,6 +59,9 @@ class _ScatterLFit:
         self.var_lf_shape = tk.StringVar(value=LINE_SHAPES[0])
         ttk.Combobox(fr, textvariable=self.var_lf_shape, values=LINE_SHAPES, width=22,
                      state="readonly").pack(side="left", padx=(4, 0))
+        self.var_lf_tie = tk.BooleanVar(value=True)
+        ttk.Checkbutton(g, text="Raman lines follow this map's Rayleigh time shape",
+                        variable=self.var_lf_tie).pack(anchor="w")
         # the time range the counts are kept in (0 elsewhere): the map's
         # time axis; by default IRF peak - 3 FWHM ... + 4 FWHM
         t0d, fwd = self._irf_defaults()
@@ -81,7 +84,7 @@ class _ScatterLFit:
         return round(float(np.median(np.abs(np.diff(w)))), 3) if w.size > 1 else None
 
     def _lfit_params(self):
-        """(k_cut, refine_nm, gate, free) from the boxes; gate is False (every
+        """(k_cut, refine_nm, gate, free, tie) from the boxes; gate is False (every
         delay) or (lo, hi) in ps of record time. Raises ValueError."""
         kc = read_number(self.var_lf_kc, "The cut-off k_c")
         ref = read_number(self.var_lf_ref, "How far a centre may move")
@@ -94,23 +97,25 @@ class _ScatterLFit:
             if not hi > lo:
                 raise ValueError("The end of the counts' range must be after its start.")
             gate = (lo + self.model.t0, hi + self.model.t0)
-        return kc, ref, gate, self.var_lf_shape.get() == LINE_SHAPES[1]
+        return kc, ref, gate, self.var_lf_shape.get() == LINE_SHAPES[1], self.var_lf_tie.get()
 
     @staticmethod
     def _lfit_after(res, D, wls, edges, profile, lp):
         """In the worker, after the global fit: the line fit on its bands.
         res["S"] becomes the line fit's scatter; the global fit's stays in
         S_global, its removal in quality."""
-        kc, ref, gate, free = lp
+        kc, ref, gate, free, tie = lp
         fw = res["irf_fwhm_ps"]
         bands = [b for b in res["bands"] if b["amp"] > 0]
-        lf = line_fit(D, wls, edges, bands, fw, profile, k_cut=kc, refine_nm=ref, gate=gate)
+        lf = line_fit(D, wls, edges, bands, fw, profile, k_cut=kc, refine_nm=ref, gate=gate,
+                      tie=TIE_KINDS if tie else ())
         lf["bands"] = bands
         maps = {"global": res["S"], "fitted": lf["S"]}
         if free:
             inside = [j for j, x in enumerate(lf["inside"]) if x]
             fr = line_free(D, wls, edges, [bands[j] for j in inside], fw, profile,
-                           [lf["centers"][j] for j in inside], k_cut=kc, gate=gate)
+                           [lf["centers"][j] for j in inside], k_cut=kc, gate=gate,
+                           tied={inside.index(j): lf["a"][j] for j in lf["ties"]})
             lf["free"] = fr
             maps["free"] = fr["S"]
         lf["shape"] = "free" if free else "fitted"
@@ -143,6 +148,10 @@ class _ScatterLFit:
         lines.append("removed: as above (against the emission fit); sharp left: what is still sharp "
                      "over the pulse (0 = line gone, above 100 % = taken out too strongly), "
                      "no emission model needed")
+        for j, t in lf["ties"].items():
+            lines.append(f"band {j + 1} follows band {t['to'] + 1} (Rayleigh): counts = {t['c']:.3g} x "
+                         f"Rayleigh(t {-t['dt_ps']:+.0f} ps)^{t['gamma']:g} - its own counts' noise is not "
+                         "taken out, so its sharp left is a little higher than untied")
         for w in lf["warnings"]:
             lines.append("! " + w)
         self.txt.insert("end", "\n" + "\n".join(lines))
