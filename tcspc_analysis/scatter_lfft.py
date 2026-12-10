@@ -249,7 +249,8 @@ def line_fit(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, *,
     (steps of ``step_nm``) that leaves the least sharp residual. With
     ``gate`` a(t) is 0 outside t_ps - 3 IRF FWHM ... the later of t_ps + 4
     IRF FWHM and where the band's fitted profile falls below 1 % of its peak
-    (only noise is there). -> dict:
+    (only noise is there); ``gate`` = (lo, hi), ps of record time: 0
+    outside that range, for every band. -> dict:
 
     S (n_w x n_t) the scatter, NaN on masked rows;  a (n_b x n_t), 0 for a
     band outside the map (inside: per band);
@@ -306,7 +307,9 @@ def line_fit(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, *,
         if g.max() > 0:
             end = max(end, float(tc[np.nonzero(g >= 0.01 * g.max())[0][-1]]))
         on = (tc >= b["t_ps"] - GATE_BEFORE * irf_fwhm_ps) & (tc <= end)
-        if gate:
+        if isinstance(gate, (tuple, list)):
+            a[j, ~((tc >= gate[0]) & (tc <= gate[1]))] = 0.0
+        elif gate:
             a[j, ~on] = 0.0
         if not inside[j]:
             corr.append(float("nan"))
@@ -385,7 +388,8 @@ def line_free(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, centers=None, *
 
     Within max(``min_half`` nm, ``half`` x FWHM) of each band's centre
     (``centers``, e.g. line_fit's, else the bands'), and with ``gate`` only
-    around the pulse (the gate of line_fit, any band's; else every delay), each delay's scatter x >= 0 is the
+    around the pulse (the gate of line_fit, any band's; (lo, hi) in ps of
+    record time: that range; else every delay), each delay's scatter x >= 0 is the
     non-negative least-squares fit of sharp(x) to the map's sharp part
     (split_sharp at ``k_cut``) plus mu x |high-pass| x the second
     differences of x (zero outside the windows). -> dict:
@@ -430,7 +434,10 @@ def line_free(D, wls, t_edges, bands, irf_fwhm_ps, profile=None, centers=None, *
     on = np.zeros(D.shape[1], bool)
     for b in bands:
         on |= _gate_of(t_edges, b, irf_fwhm_ps, profile)
-    if not gate:
+    if isinstance(gate, (tuple, list)):
+        tc = 0.5 * (t_edges[:-1] + t_edges[1:])
+        on = (tc >= gate[0]) & (tc <= gate[1])
+    elif not gate:
         on[:] = True
     gate = on
     S = np.zeros_like(D)

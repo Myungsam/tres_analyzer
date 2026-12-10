@@ -523,6 +523,13 @@ if section("SC-13"):
     check("5 nm curves: a warning", any("5 nm apart" in x for x in r5["warnings"]), r5["warnings"])
     far = bands + [{"center_nm": 300.0, "fwhm_nm": 4.0, "t_ps": PEAK, "width_ps": 300.0, "kind": "instrument"}]
     r3 = lf.line_fit(D, w, edges, far, 300.0, refine_nm=0)
+    win = (PEAK - 600.0, PEAK + 600.0)
+    rw = lf.line_fit(D, w, edges, bands, 300.0, refine_nm=0, gate=win)
+    fw_ = lf.line_free(D, w, edges, bands, 300.0, gate=win)
+    out_ = (t < win[0]) | (t > win[1])
+    check("a time range given in ps: nothing taken outside it, inside as without one",
+          not rw["S"][:, out_].any() and not fw_["S"][:, out_].any()
+          and np.allclose(rw["S"][:, ~out_], r["S"][:, ~out_]) and fw_["S"][:, ~out_].any())
     check("a band outside the map is left out, the rest fitted as before",
           r3["inside"] == [True, True, False] and not r3["a"][2].any()
           and np.allclose(r3["S"], r["S"]), r3["warnings"])
@@ -778,11 +785,20 @@ if section("SC-7"):
                     pump(0.2)
                     before = app.model.E.copy()
                     w.var_lf_shape.set(LINE_SHAPES[1])
+                    w.var_lf_gate.set(True)
+                    t_pk = app.model.irf_peak_ps - app.model.t0
+                    w.var_lf_g0.set(f"{t_pk - 500:.0f}"); w.var_lf_g1.set(f"{t_pk + 900:.0f}")
                     w.run_fit()
                     ok = wait(lambda: not w._running) and w._last is not None and "free" in w._last["lfit"]
                     txt = w.txt.get("1.0", "end")
                     check("λ-FFT, free line shape: runs and reports the three methods",
                           ok and "line shape free subtracted" in txt and "global" in txt, txt[-1200:])
+                    if ok:
+                        tt = w._last["_times"]
+                        far_ = (tt < t_pk - 500) | (tt > t_pk + 900)
+                        check("... the time range from its boxes: nothing taken outside it",
+                              not np.nan_to_num(w._last["S"])[:, far_].any())
+                    w.var_lf_gate.set(False)
                     if ok:
                         w._apply()
                         pump(0.3)

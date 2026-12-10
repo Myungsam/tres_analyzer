@@ -354,7 +354,7 @@ class ScatterDialog(_ScatterNMF, _ScatterLFit, _FitDialog):
         shift = getattr(self, "_seen_t0", t0) - t0
         self._seen_t0 = t0
         if shift:
-            for var in (self.var_irf_t, self.var_tmin, self.var_tmax):
+            for var in (self.var_irf_t, self.var_tmin, self.var_tmax, self.var_lf_g0, self.var_lf_g1):
                 try:
                     var.set(fmt_ps(float(var.get()) + shift))
                 except ValueError:

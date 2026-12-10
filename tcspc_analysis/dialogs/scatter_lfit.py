@@ -23,10 +23,11 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from ..scatter import band_line, removal_quality
-from ..scatter_lfft import K_CUT, MAX_STEP_NM, REFINE_NM, line_fit, line_free, map_piece, sharp_left
+from ..scatter_lfft import (GATE_AFTER, GATE_BEFORE, K_CUT, MAX_STEP_NM, REFINE_NM, line_fit, line_free,
+                            map_piece, sharp_left)
 from ..theme import PIN, px
 from ..ui import group, spin
-from .common import read_number
+from .common import fmt_ps, read_number
 
 LFIT_METHOD = "λ-FFT line fit (bands)"
 LINE_SHAPES = ("fitted (band shapes)", "free (no shape assumed)")
@@ -58,9 +59,18 @@ class _ScatterLFit:
         self.var_lf_shape = tk.StringVar(value=LINE_SHAPES[0])
         ttk.Combobox(fr, textvariable=self.var_lf_shape, values=LINE_SHAPES, width=22,
                      state="readonly").pack(side="left", padx=(4, 0))
+        # the time range the counts are kept in (0 elsewhere): the map's
+        # time axis; by default IRF peak - 3 FWHM ... + 4 FWHM
+        t0d, fwd = self._irf_defaults()
+        fr = ttk.Frame(g); fr.pack(fill="x", pady=1)
         self.var_lf_gate = tk.BooleanVar(value=False)
-        ttk.Checkbutton(g, text="Counts only around the pulse (0 elsewhere)",
-                        variable=self.var_lf_gate).pack(anchor="w")
+        ttk.Checkbutton(fr, text="Only from", variable=self.var_lf_gate).pack(side="left")
+        self.var_lf_g0 = tk.StringVar(value=fmt_ps(t0d - GATE_BEFORE * fwd))
+        spin(fr, self.var_lf_g0, 10, lo=None, width=8).pack(side="left", padx=(4, 4))
+        ttk.Label(fr, text="to").pack(side="left")
+        self.var_lf_g1 = tk.StringVar(value=fmt_ps(t0d + GATE_AFTER * fwd))
+        spin(fr, self.var_lf_g1, 10, lo=None, width=8).pack(side="left", padx=(4, 4))
+        ttk.Label(fr, text="ps (0 elsewhere)").pack(side="left")
         if coarse:              # the bands come from the global fit above
             ttk.Label(g, text=f"Curves {step:g} nm apart: above {MAX_STEP_NM:g} nm this fails - "
                       "use the global fit.", style="Val.TLabel", foreground=PIN,
@@ -71,12 +81,20 @@ class _ScatterLFit:
         return round(float(np.median(np.abs(np.diff(w)))), 3) if w.size > 1 else None
 
     def _lfit_params(self):
-        """(k_cut, refine_nm, gate, free) from the boxes; raises ValueError."""
+        """(k_cut, refine_nm, gate, free) from the boxes; gate is False (every
+        delay) or (lo, hi) in ps of record time. Raises ValueError."""
         kc = read_number(self.var_lf_kc, "The cut-off k_c")
         ref = read_number(self.var_lf_ref, "How far a centre may move")
         if not kc > 0 or ref < 0:
             raise ValueError("k_c must be above 0 and the centre range 0 or more.")
-        return kc, ref, self.var_lf_gate.get(), self.var_lf_shape.get() == LINE_SHAPES[1]
+        gate = False
+        if self.var_lf_gate.get():
+            lo = read_number(self.var_lf_g0, "The start of the counts' range")
+            hi = read_number(self.var_lf_g1, "The end of the counts' range")
+            if not hi > lo:
+                raise ValueError("The end of the counts' range must be after its start.")
+            gate = (lo + self.model.t0, hi + self.model.t0)
+        return kc, ref, gate, self.var_lf_shape.get() == LINE_SHAPES[1]
 
     @staticmethod
     def _lfit_after(res, D, wls, edges, profile, lp):
