@@ -20,6 +20,7 @@ from .viewer_figure import _MapFigure
 from .viewer_export import _Export
 from .viewer_pins import _Pins
 from .viewer_fft import _FFTPanel
+from .viewer_pca import _PCAPanel
 from .viewer_solvent import _SolventPanel
 from .opju_export import OpjuStaging
 from .dialogs.crop import CropDialog
@@ -40,7 +41,7 @@ def bin_choices(res_ps):
 BIN_CHOICES = bin_choices(4.0)              # before a file is loaded (PicoHarp default)
 
 
-class TRESViewer(_MapFigure, _Export, _Pins, _FFTPanel, _SolventPanel):
+class TRESViewer(_MapFigure, _Export, _Pins, _FFTPanel, _PCAPanel, _SolventPanel):
     def __init__(self, parent, initial_path=None):
         self.parent = parent                  # the tab frame widgets pack into
         self.win = parent.winfo_toplevel()    # the window, for title/cursor

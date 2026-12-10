@@ -30,6 +30,10 @@ holds it. With "Scatter index" on as well, the bands found by the index are
 labelled on that map, and an inset draws each band's time shape measured
 along the wavelength axis (scatter_lfft.band_time_shapes) against the IRF.
 
+"FFT axis: PCA" shows the principal components of the map instead,
+"NMF" its non-negative factors ("NMF k", auto: the PCA count) (both in
+viewer_pca.py).
+
 All of it is for looking: the Scatter window finds and takes out the
 scatter with its global fit and no FFT.
 """
@@ -50,7 +54,8 @@ from .theme import BG, INK, INK_DIM, INK_FAINT, LINE, PIN, READOUT_BG, READOUT_F
 
 INDEX_BEFORE_PS = 3000.0     # the scatter index looks at the IRF peak -3 ns ...
 INDEX_AFTER_PS = 10000.0     # ... to +10 ns, as the Scatter window's fit range does
-FFT_AXES = ("time", "wavelength")
+FFT_AXES = ("time", "wavelength", "PCA", "NMF")
+NMF_KS = ("auto", "1", "2", "3", "4", "5", "6")
 
 
 class _FFTPanel:
@@ -68,13 +73,18 @@ class _FFTPanel:
     # -- controls (a line of the Display group) -----------------------------
     def _build_fft_controls(self, f, label, p):
         self.var_fft = tk.BooleanVar(value=False)
-        ttk.Checkbutton(f, text="FFT view", variable=self.var_fft,
+        ttk.Checkbutton(f, text="FFT / PCA view", variable=self.var_fft,
                         command=self._on_fft_toggle).pack(side="left")
         self.var_fft_axis = tk.StringVar(value=FFT_AXES[0])
         cb = ttk.Combobox(f, textvariable=self.var_fft_axis, values=FFT_AXES, width=10,
                           state="readonly")
         cb.pack(side="left", padx=(p(4), 0))
         cb.bind("<<ComboboxSelected>>", lambda e: self._on_fft_axis())
+        ttk.Label(f, text="NMF k:").pack(side="left", padx=(p(6), 0))
+        self.var_nmf_k = tk.StringVar(value=NMF_KS[0])
+        kb = ttk.Combobox(f, textvariable=self.var_nmf_k, values=NMF_KS, width=5, state="readonly")
+        kb.pack(side="left", padx=(p(2), 0))
+        kb.bind("<<ComboboxSelected>>", lambda e: self._on_fft_toggle())
         self.var_fft_log = tk.BooleanVar(value=True)
         ttk.Checkbutton(f, text="FFT log", variable=self.var_fft_log,
                         command=self._on_fft_toggle).pack(side="left", padx=(p(6), 0))
@@ -89,7 +99,8 @@ class _FFTPanel:
         return bool(getattr(self, "var_fft", None) and self.var_fft.get() and self.model)
 
     def fft_axis(self):
-        return "wavelength" if self.var_fft_axis.get() == FFT_AXES[1] else "time"
+        v = self.var_fft_axis.get()
+        return {FFT_AXES[1]: "wavelength", FFT_AXES[2]: "pca", FFT_AXES[3]: "nmf"}.get(v, "time")
 
     def _on_fft_axis(self):
         self.fft_cursor = None         # (wi, fi) and (wi, ti) are not the same thing
@@ -109,12 +120,14 @@ class _FFTPanel:
         self.ax_fft = fig.add_axes([0.70, 0.40, 0.20, 0.50], sharex=self.ax_map)
         self.cax_fft = fig.add_axes([0.92, 0.40, 0.01, 0.50])
         self.ax_fsec = fig.add_axes([0.70, 0.08, 0.20, 0.25], sharex=self.ax_map)
+        # the PCA scores, over time: in the section's place (viewer_pca.py)
+        self.ax_psc = fig.add_axes([0.70, 0.08, 0.20, 0.25])
         self.cax_fft.set_navigate(False)
         for ax in self.fft_axes():
             ax.set_visible(False)
 
     def fft_axes(self):
-        return (self.ax_fft, self.cax_fft, self.ax_fsec)
+        return (self.ax_fft, self.cax_fft, self.ax_fsec, self.ax_psc)
 
     def _fft_norm(self, A):
         """Colour scale of the FFT map: the range of the non-zero frequencies
@@ -248,7 +261,7 @@ class _FFTPanel:
     def _draw_fft(self):
         """Called by redraw() after the axes were laid out: draw the FFT view
         or hide it."""
-        for name in ("_ax_kin", "_ax_shape"):
+        for name in ("_ax_kin", "_ax_shape", "_ax_scree"):
             if getattr(self, name) is not None:
                 getattr(self, name).remove()
                 setattr(self, name, None)
@@ -265,6 +278,15 @@ class _FFTPanel:
             for s in ax.spines.values():
                 s.set_color(LINE)
             ax.tick_params(colors=INK_FAINT, labelsize=8, length=3)
+        if self.fft_axis() in ("pca", "nmf"):
+            self._fft = self._lfft = None
+            self.fft_cursor = None
+            if self.fft_axis() == "pca":
+                self._draw_pca()            # viewer_pca.py
+            else:
+                self._draw_nmf()            # viewer_pca.py
+            return
+        self.ax_psc.set_visible(False)
         if self.fft_axis() == "wavelength":
             self._fft = None
             self._draw_lfft()

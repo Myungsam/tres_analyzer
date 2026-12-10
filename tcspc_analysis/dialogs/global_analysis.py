@@ -57,6 +57,11 @@ class GlobalAnalysisDialog(_FitDialog):
         left.pack(fill="x")
 
         self._components_row(left, default=3, most=5)
+        # a first guess for the number of components: PCA of the map (viewer_pca)
+        self.var_pca_hint = tk.StringVar(value="")
+        ttk.Label(left, textvariable=self.var_pca_hint, foreground=INK_FAINT,
+                  wraplength=px(self.win, 350), justify="left").pack(fill="x", pady=(2, 0))
+        self._update_pca_hint()
 
         self.table = ComponentTable(left)
         self.table.pack(fill="x", pady=(4, 6))
@@ -164,6 +169,11 @@ class GlobalAnalysisDialog(_FitDialog):
         data as it is now."""
         self._follow_t0()
         self._update_tcount()
+        self._update_pca_hint()
+
+    def _update_pca_hint(self):
+        hint = getattr(self.app, "pca_hint", None)
+        self.var_pca_hint.set(hint() if hint else "")
 
     def _use_cursor_kin(self):
         self._kin_wl = self._cursor_wl()

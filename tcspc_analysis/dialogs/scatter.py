@@ -2,8 +2,12 @@
 of the map, and keep them per solvent in the database. Bands are labelled
 Rayleigh, Raman or instrument (scatter.band_kind), checked against the
 listed lines of the solvent and against its database entries at other
-excitations (scatter.excitation_check). The FFT views of the map are in the
-main window (viewer_fft): they are for looking, not for the removal."""
+excitations (scatter.excitation_check). Method NMF finds the scatter by a
+non-negative matrix factorisation instead (scatter_nmf.py); Method
+"lambda-FFT line fit" measures the fitted bands' counts delay by delay from
+the sharp part of the spectra (scatter_lfit.py). The FFT, PCA
+and NMF views of the map are in the main window (viewer_fft, viewer_pca):
+they are for looking, not for the removal."""
 import queue
 import threading
 
@@ -23,6 +27,8 @@ from ..scatter import (DB_CENTER_TOL_NM, KINDS, MAX_BAND_FWHM_NM, WIDTH_TOL, Sca
 from ..theme import ACCENT, BG, FIXED_FONT, INK, INK_DIM, INK_FAINT, LINE, PANEL, PIN, px
 from ..ui import attach_toolbar, button, group, spin
 from .common import _FitDialog, _style_analysis_ax, fmt_ps, in_range, ink_legend, read_number
+from .scatter_lfit import _ScatterLFit
+from .scatter_nmf import METHODS, _ScatterNMF
 
 MAX_BANDS = 6
 PROFILES = ("measured IRF", "Gaussian")
@@ -86,7 +92,7 @@ class BandTable(ttk.Frame):
         return out
 
 
-class ScatterDialog(_FitDialog):
+class ScatterDialog(_ScatterNMF, _ScatterLFit, _FitDialog):
     """Fit and remove the solvent's Rayleigh / Raman scatter; the solvent DB."""
 
     def __init__(self, app):
@@ -117,9 +123,17 @@ class ScatterDialog(_FitDialog):
         column.configure(width=px(self.win, 420))
         column.pack_propagate(False)
 
-        # -- bands: where they come from, and the table
-        g = group(column, "Bands", padding=6)
+        # -- the method: the global fit of bands, or NMF (scatter_nmf.py)
+        g = group(column, "Method", padding=6)
         g.pack(fill="x")
+        self.var_method = tk.StringVar(value=METHODS[0])
+        cb = ttk.Combobox(g, textvariable=self.var_method, values=METHODS, width=26, state="readonly")
+        cb.pack(anchor="w")
+        cb.bind("<<ComboboxSelected>>", lambda e: self._on_method())
+
+        # -- bands: where they come from, and the table
+        g = self._g_bands = group(column, "Bands", padding=6)
+        g.pack(fill="x", pady=(4, 0))
         r = ttk.Frame(g); r.pack(fill="x", pady=1)
         ttk.Label(r, text="Excitation (nm):").pack(side="left")
         self.var_exc = tk.StringVar(value=f"{m.irf_wl:g}" if m.irf_wl is not None else "")
@@ -144,7 +158,7 @@ class ScatterDialog(_FitDialog):
         button(g, "Add band", lambda: self.table.add()).pack(anchor="w")
 
         # -- constraints
-        g = group(column, "Constraints", padding=6)
+        g = self._g_cons = group(column, "Constraints", padding=6)
         g.pack(fill="x", pady=(4, 0))
 
         def row(label, var, step, lo=0, unit=""):
@@ -190,7 +204,7 @@ class ScatterDialog(_FitDialog):
         row("Time position = IRF peak ±", self.var_tshift, 1, unit="ps")
 
         # -- the sample's own emission under the bands
-        g = group(column, "Emission under the bands", padding=6)
+        g = self._g_emis = group(column, "Emission under the bands", padding=6)
         g.pack(fill="x", pady=(4, 0))
         fr = ttk.Frame(g); fr.pack(fill="x", pady=1)
         ttk.Label(fr, text="τ start (ps):").pack(side="left")
@@ -205,7 +219,10 @@ class ScatterDialog(_FitDialog):
         ttk.Label(fr, text="(empty τ list: no emission)", style="Val.TLabel",
                   foreground=INK_FAINT).pack(side="left")
 
-        g = group(column, "Fit range (ps)", padding=6)
+        self._g_global = [self._g_bands, self._g_cons, self._g_emis]
+        self._build_nmf_group(column)               # scatter_nmf.py, packed with Method: NMF
+        self._build_lfit_group(column)              # scatter_lfit.py, packed with Method: λ-FFT
+        g = self._g_range = group(column, "Fit range (ps)", padding=6)
         g.pack(fill="x", pady=(4, 0))
         fr = ttk.Frame(g); fr.pack(fill="x")
         self._range_entries(fr)
@@ -261,9 +278,14 @@ class ScatterDialog(_FitDialog):
         self.ax_clean = self.fig.add_subplot(gs[0, 2])
         self.ax_spec = self.fig.add_subplot(gs[1, 0:2])
         self.ax_kin = self.fig.add_subplot(gs[1, 2])
+        # Method NMF: the spectra and time shapes where the spectrum is
+        self.ax_w = self.fig.add_subplot(gs[1, 0])
+        self.ax_h = self.fig.add_subplot(gs[1, 1])
         self._axes = [self.ax_data, self.ax_scat, self.ax_clean, self.ax_spec, self.ax_kin]
         for ax in self._axes:
             _style_analysis_ax(ax)
+        for ax in (self.ax_w, self.ax_h):
+            ax.set_visible(False)
         self.canvas = FigureCanvasTkAgg(self.fig, master=right)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
         self.toolbar = attach_toolbar(self.canvas, right, before=self.canvas.get_tk_widget())
@@ -332,7 +354,7 @@ class ScatterDialog(_FitDialog):
         shift = getattr(self, "_seen_t0", t0) - t0
         self._seen_t0 = t0
         if shift:
-            for var in (self.var_irf_t, self.var_tmin, self.var_tmax):
+            for var in (self.var_irf_t, self.var_tmin, self.var_tmax, self.var_lf_g0, self.var_lf_g1):
                 try:
                     var.set(fmt_ps(float(var.get()) + shift))
                 except ValueError:
@@ -404,11 +426,15 @@ class ScatterDialog(_FitDialog):
         self.txt.delete("1.0", "end")
         for ax in self._axes:
             ax.clear(); _style_analysis_ax(ax)
+        self._hide_nmf_axes()
         self.toolbar.forget_history()
         self.canvas.draw_idle()
 
     def run_fit(self):
         if self._running:
+            return
+        if self.nmf_method():
+            self.run_nmf()                  # scatter_nmf.py
             return
         m = self.model
         try:
@@ -429,6 +455,7 @@ class ScatterDialog(_FitDialog):
                 raise ValueError("Every τ must be a number above 0 ps.")
             if not 0 <= wtol < 1:
                 raise ValueError("The width tolerance must be between 0 and 100 %.")
+            lp = self._lfit_params() if self.lfit_method() else None
         except ValueError as exc_:
             messagebox.showwarning("Invalid input", str(exc_), parent=self.win)
             return
@@ -460,19 +487,23 @@ class ScatterDialog(_FitDialog):
                       excitation_nm=exc, tau_min_ps=taumin, profile=profile,
                       weighting="poisson" if self.var_weight.get() == WEIGHTS[1] else None)
         record = {"_rev": m.rev, "_t0": m.t0, "_wls": m.wls.copy(), "_wl_offset": m.wl_offset,
-                  "_times": m.times[i0:i1].copy(), "_D": D,
+                  "_times": m.times[i0:i1].copy(), "_D": D, "_edges": edges,
                   "_shape": "irf" if profile is not None else "gaussian",
                   "_source": m.phu.get("path", "")}
         self._stop.clear()
         threading.Thread(target=self._worker,
-                         args=(D, m.wls.copy(), edges, peak, fw, bands, params, record, self._job),
+                         args=(D, m.wls.copy(), edges, peak, fw, bands, params, record, self._job, lp),
                          daemon=True).start()
         self._started()
 
-    def _worker(self, D, wls, edges, peak, fw, bands, params, record, job):
+    def _worker(self, D, wls, edges, peak, fw, bands, params, record, job, lp=None):
         try:
             res = fit_scatter(D, wls, edges, peak, fw, bands, stop=self._stop, **params)
             res.update(record)
+            if lp is not None:
+                if self._stop.is_set():
+                    raise ScatterStopped()
+                self._lfit_after(res, D, wls, edges, params["profile"], lp)   # scatter_lfit.py
             self._q.put(("done", (res, job)))
         except ScatterStopped:
             self._q.put(("stopped", job))
@@ -486,6 +517,24 @@ class ScatterDialog(_FitDialog):
                 self._finish_run("Fit dropped - reset while it ran.")
                 return
             self._last = res
+            if res.get("_method") == "nmf":
+                self._report_nmf(res)
+                self._finish_run(f"NMF done - k = {res['k']}, {len(res['scatter_idx'])} scatter "
+                                 f"component(s), see the report")
+                self.btn_apply.configure(state="normal" if res["scatter_idx"] else "disabled")
+                self.btn_save.configure(state="disabled")
+                self._draw_nmf(res)
+                return
+            self._hide_nmf_axes()
+            if res.get("_method") == "lfft":
+                self._report_lfit(res)
+                self._finish_run("Fit done - global fit, then the λ-FFT line fit"
+                                 + (f"  ({len(res['lfit']['warnings'])} warning(s), see the report)"
+                                    if res["lfit"]["warnings"] else ""))
+                self.btn_apply.configure(state="normal")
+                self.btn_save.configure(state="disabled")      # the database keeps global fits
+                self._draw(res)
+                return
             self._report(res)
             self._finish_run(f"Fit done - RMS = {res['rms']:.4g}"
                              + (f"  ({len(res['warnings'])} warning(s), see the report)"
@@ -530,7 +579,7 @@ class ScatterDialog(_FitDialog):
         self.txt.delete("1.0", "end")
         self.txt.insert("1.0", "\n".join(lines))
 
-    def _draw(self, res):
+    def _draw(self, res, spectrum=True):
         D, S, F = res["_D"], res["S"], res["F"]
         wls, t = res["_wls"], res["_times"]
         C = D - S
@@ -547,7 +596,8 @@ class ScatterDialog(_FitDialog):
             ax.set_title(title, fontsize=9)
             ax.set_xlabel("Wavelength (nm)", fontsize=8)
         self.ax_data.set_ylabel("Time (ps)", fontsize=8)
-        self._draw_spec(res, vmax)
+        if spectrum:
+            self._draw_spec(res, vmax)
         # the decay at the strongest band
         ax = self.ax_kin
         ax.clear(); _style_analysis_ax(ax)
@@ -556,7 +606,8 @@ class ScatterDialog(_FitDialog):
             i = int(np.argmin(np.abs(wls - b["center_nm"])))
             ax.plot(t, D[i], color=INK_FAINT, lw=1, label="data")
             ax.plot(t, S[i], color=PIN, lw=1, label="scatter")
-            ax.plot(t, F[i], color=INK_DIM, lw=1, ls="--", label="emission fit")
+            ax.plot(t, F[i], color=INK_DIM, lw=1, ls="--",
+                    label="NMF, rest" if res.get("_method") == "nmf" else "emission fit")
             ax.plot(t, C[i], color=ACCENT, lw=1, label="data - scatter")
             ax.set_yscale("symlog", linthresh=max(1.0, float(np.nanmax(np.abs(D[i]))) * 1e-3))
             ax.set_title(f"decay at {wls[i]:.1f} nm", fontsize=9)
@@ -615,7 +666,7 @@ class ScatterDialog(_FitDialog):
 
     def _redraw_spec(self):
         res = self._last
-        if res is None:
+        if res is None or res.get("_method") == "nmf":
             return
         D = res["_D"]
         finite = np.isfinite(D)
@@ -664,6 +715,12 @@ class ScatterDialog(_FitDialog):
     def _apply(self):
         res, m = self._last, self.model
         if res is None:
+            return
+        if res.get("_method") == "nmf":
+            self._apply_nmf()               # scatter_nmf.py
+            return
+        if res.get("_method") == "lfft":
+            self._apply_lfit()              # scatter_lfit.py
             return
         # the bands are kept in nm and ps of the record, not in bins: a later
         # BIN, crop, offset or background change rebuilds them on the new grid

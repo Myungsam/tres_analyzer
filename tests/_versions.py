@@ -27,18 +27,18 @@ if "TCSPC_DATA_BASE" not in os.environ:
     os.environ["TCSPC_DATA_BASE"] = os.path.join(tempfile.mkdtemp(prefix="tcspc_db_"), "data_base")
 PACKAGE = "tcspc_analysis"
 NEWEST = os.environ.get("TCSPC_VERSION", "1.5")
-MODULES = ["version", "paths", "phu", "util", "fitting", "scatter", "scatter_fft", "scatter_lfft",
+MODULES = ["version", "paths", "phu", "util", "fitting", "scatter", "scatter_fft", "scatter_lfft", "pca", "nmf",
            "solvent_fft", "solvent_db", "solvent_grid", "model", "theme", "ui", "pins", "map_style",
            "opju_builder", "opju_export", "flim",
            "dialogs.common", "dialogs.crop_view", "dialogs.crop_slice", "dialogs.crop_solvent",
            "dialogs.crop", "dialogs.mask", "dialogs.kinetics",
-           "dialogs.global_analysis", "dialogs.scatter", "dialogs.solvent", "viewer_figure", "viewer_export",
+           "dialogs.global_analysis", "dialogs.scatter_nmf", "dialogs.scatter_lfit", "dialogs.scatter", "dialogs.solvent", "viewer_figure", "viewer_export",
            "viewer_pins", "viewer_solvent", "viewer",
            "freezelog", "app"]
 # the package up to 1.6 (a copy of it: load_package): no ui.py, no scatter, and origin.py (the originpro
 # writer, replaced in 1.8) instead of pins / opju_builder / opju_export
 MODULES_1_6 = ["version", "paths", "phu", "util", "origin", "fitting", "model", "theme", "flim"] + \
-    [m for m in MODULES if m.startswith("dialogs.") and m != "dialogs.scatter"] + \
+    [m for m in MODULES if m.startswith("dialogs.") and m not in ("dialogs.scatter", "dialogs.scatter_nmf", "dialogs.scatter_lfit")] + \
     ["viewer_figure", "viewer_export", "viewer", "freezelog", "app"]
 _packages = {}
 
